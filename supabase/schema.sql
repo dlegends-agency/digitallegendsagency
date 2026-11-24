@@ -61,6 +61,9 @@ create index if not exists tasks_project_idx on public.tasks (project_id);
 alter table public.projects add column if not exists created_by_email text default (auth.jwt() ->> 'email');
 alter table public.tasks    add column if not exists created_by_email text default (auth.jwt() ->> 'email');
 
+-- Archived tasks (done cards can be archived out of the board).
+alter table public.tasks add column if not exists archived_at timestamptz;
+
 -- Task assignment: who is responsible for a task.
 alter table public.tasks add column if not exists assignee_id uuid references auth.users (id) on delete set null;
 alter table public.tasks add column if not exists assignee_email text;

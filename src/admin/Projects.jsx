@@ -199,7 +199,7 @@ function useCoarse() {
   return c
 }
 
-function TaskCard({ t, who, counts, onOpen, onDrag, onDrop, onMove }) {
+function TaskCard({ t, who, counts, onOpen, onDrag, onDrop, onMove, onArchive }) {
   const moved = useRef(false)
   const coarse = useCoarse()
   return (
@@ -231,6 +231,12 @@ function TaskCard({ t, who, counts, onOpen, onDrag, onDrop, onMove }) {
         <Avatar person={who} />
         <span className="min-w-0 truncate text-snow/50">Assigned to <span className={who ? 'font-semibold text-snow/85' : 'text-snow/45'}>{who ? (who.full_name || who.email) : 'nobody yet'}</span></span>
       </div>
+      {(t.status === 'done' || t.archived_at) && (
+        <button onClick={(e) => { e.stopPropagation(); onArchive(t, !t.archived_at) }} onPointerDown={(e) => e.stopPropagation()}
+          className="mt-3 w-full rounded-lg border border-white/12 bg-white/[0.04] px-3 py-2 text-sm font-semibold text-snow/75 hover:bg-white/10 hover:text-snow">
+          {t.archived_at ? 'Restore' : 'Archive'}
+        </button>
+      )}
       {coarse && (
         <select value={t.status} onClick={(e) => e.stopPropagation()} onChange={(e) => onMove(t.id, e.target.value)} aria-label="Move to" className="mt-3 w-full rounded-lg border border-white/12 bg-white/[0.04] px-3 py-2 text-sm">
           {STATUSES.map(([k, l]) => <option key={k} value={k} className="bg-ink">{l}</option>)}
@@ -240,7 +246,7 @@ function TaskCard({ t, who, counts, onOpen, onDrag, onDrop, onMove }) {
   )
 }
 
-function Board({ tasks, whoOf, counts, onMove, onOpen, onAdd }) {
+function Board({ tasks, whoOf, counts, onMove, onOpen, onAdd, onArchive }) {
   const [over, setOver] = useState(null)
   const colAt = (pt) => {
     const hit = document.elementsFromPoint(pt.x - window.scrollX, pt.y - window.scrollY).find((el) => el.dataset?.col)
@@ -259,7 +265,7 @@ function Board({ tasks, whoOf, counts, onMove, onOpen, onAdd }) {
             </div>
             <div className="grid gap-3">
               {col.map((t) => (
-                <TaskCard key={t.id} t={t} who={whoOf(t)} counts={counts[t.id]} onOpen={onOpen} onMove={onMove}
+                <TaskCard key={t.id} t={t} who={whoOf(t)} counts={counts[t.id]} onOpen={onOpen} onMove={onMove} onArchive={onArchive}
                   onDrag={(pt) => setOver(colAt(pt))}
                   onDrop={(task, pt) => { setOver(null); const c = colAt(pt); if (c && c !== task.status) onMove(task.id, c) }} />
               ))}
@@ -272,7 +278,7 @@ function Board({ tasks, whoOf, counts, onMove, onOpen, onAdd }) {
   )
 }
 
-function TaskList({ tasks, whoOf, counts, onMove, onOpen }) {
+function TaskList({ tasks, whoOf, counts, onMove, onOpen, onArchive }) {
   if (!tasks.length) return <p className="text-snow/55">No tasks to show.</p>
   return (
     <ul className={`${card} divide-y divide-white/10`}>
@@ -288,6 +294,7 @@ function TaskList({ tasks, whoOf, counts, onMove, onOpen }) {
             {t.due_date && <span className={`text-xs ${isOverdue(t) ? 'text-pink' : 'text-snow/55'}`}>Due {fmtDate(t.due_date)}</span>}
             <TimerButton task={t} />
             <span className="flex min-w-0 items-center gap-2 text-xs text-snow/60"><Avatar person={whoOf(t)} /><span className="max-w-32 truncate">{whoOf(t) ? (whoOf(t).full_name || whoOf(t).email) : 'Unassigned'}</span></span>
+            {(t.status === 'done' || t.archived_at) && <button onClick={() => onArchive(t, !t.archived_at)} className="rounded-lg border border-white/12 bg-white/[0.04] px-3 py-1.5 text-sm font-semibold text-snow/75 hover:bg-white/10 hover:text-snow">{t.archived_at ? 'Restore' : 'Archive'}</button>}
             <select value={t.status} onChange={(e) => onMove(t.id, e.target.value)} aria-label="Status" className="rounded-lg border border-white/12 bg-white/[0.04] px-2 py-1.5 text-sm">
               {STATUSES.map(([k, l]) => <option key={k} value={k} className="bg-ink">{l}</option>)}
             </select>
@@ -307,6 +314,7 @@ export function ProjectDetail({ id, navigate, me, isSuper }) {
   const [error, setError] = useState('')
   const [view, setView] = useState(() => localStorage.getItem('dl_task_view') || 'board')
   const [who, setWho] = useState(me.id) // default: only tasks assigned to you
+  const [showArchived, setShowArchived] = useState(false)
   const [newTask, setNewTask] = useState(null)
   const [openTask, setOpenTask] = useState(null)
   const [editing, setEditing] = useState(false)
@@ -335,8 +343,17 @@ export function ProjectDetail({ id, navigate, me, isSuper }) {
     if (error) { setTasks(prev); setError(error.message) }
   }, [tasks])
 
+  const archive = useCallback(async (task, on) => {
+    const prev = tasks
+    const archived_at = on ? new Date().toISOString() : null
+    setTasks((ts) => ts.map((t) => (t.id === task.id ? { ...t, archived_at } : t)))
+    const { error } = await supabase.from('tasks').update({ archived_at }).eq('id', task.id)
+    if (error) { setTasks(prev); setError(error.message) }
+  }, [tasks])
+
   const setViewPersist = (v) => { setView(v); localStorage.setItem('dl_task_view', v) }
-  const shown = tasks.filter((t) => who === 'all' || (who === 'none' ? !t.assignee_id : t.assignee_id === who))
+  const archivedCount = tasks.filter((t) => t.archived_at).length
+  const shown = tasks.filter((t) => (showArchived ? !!t.archived_at : !t.archived_at)).filter((t) => who === 'all' || (who === 'none' ? !t.assignee_id : t.assignee_id === who))
 
   if (project === undefined) return <p className="text-snow/55">Loading...</p>
   if (!project) return <div><ErrorNote error={error} /><p className="text-snow/70">Project not found.</p><button onClick={() => navigate('#/projects')} className={`${btnGhost} mt-4`}>Back to projects</button></div>
@@ -400,6 +417,7 @@ export function ProjectDetail({ id, navigate, me, isSuper }) {
           <div className="glass flex rounded-full p-1 text-sm font-semibold">
             {['list', 'board'].map((v) => <button key={v} onClick={() => setViewPersist(v)} className={`rounded-full px-4 py-1.5 capitalize ${view === v ? 'bg-snow text-ink' : 'text-snow/65'}`}>{v}</button>)}
           </div>
+          {(archivedCount > 0 || showArchived) && <button onClick={() => setShowArchived((v) => !v)} aria-pressed={showArchived} className="glass rounded-full px-4 py-2 text-sm font-semibold">{showArchived ? 'Back to tasks' : `Archived (${archivedCount})`}</button>}
           <button onClick={() => setNewTask({ project_id: id })} className={btnWhite}><Icon name="plus" className="h-4 w-4" />New task</button>
         </div>
       </div>
@@ -411,8 +429,8 @@ export function ProjectDetail({ id, navigate, me, isSuper }) {
         </div>
       )}
       {view === 'board'
-        ? <Board tasks={shown} whoOf={find} counts={counts} onMove={move} onOpen={setOpenTask} onAdd={(status) => setNewTask({ project_id: id, status })} />
-        : <TaskList tasks={shown} whoOf={find} counts={counts} onMove={move} onOpen={setOpenTask} />}
+        ? <Board tasks={shown} whoOf={find} counts={counts} onMove={move} onArchive={archive} onOpen={setOpenTask} onAdd={(status) => setNewTask({ project_id: id, status })} />
+        : <TaskList tasks={shown} whoOf={find} counts={counts} onMove={move} onArchive={archive} onOpen={setOpenTask} />}
 
       {newTask && <NewTaskModal defaults={newTask} projects={projects} team={team} me={me} onClose={() => setNewTask(null)}
         onSaved={(t) => { if (t.project_id === id) setTasks((ts) => [...ts, t]); setNewTask(null) }} />}

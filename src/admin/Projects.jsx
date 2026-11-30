@@ -384,6 +384,8 @@ export function ProjectDetail({ id, navigate, me, isSuper }) {
   }, [tasks])
 
   const setViewPersist = (v) => { setView(v); localStorage.setItem('dl_task_view', v) }
+  // The filter numbers count work still to do: open, in progress and blocked, never archived.
+  const active = tasks.filter((t) => !t.archived_at && t.status !== 'done')
   const archivedCount = tasks.filter((t) => t.archived_at).length
   const shown = tasks.filter((t) => (showArchived ? !!t.archived_at : !t.archived_at)).filter((t) => who === 'all' || (who === 'none' ? !t.assignee_id : t.assignee_id === who))
 
@@ -436,7 +438,7 @@ export function ProjectDetail({ id, navigate, me, isSuper }) {
         </div>
         <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
           <div className="glass flex max-w-full overflow-x-auto rounded-full p-1 text-sm font-semibold [scrollbar-width:none]" role="group" aria-label="Filter tasks by assignee">
-            {[[me.id, 'Assigned to me', tasks.filter((t) => t.assignee_id === me.id).length], ['all', 'Everyone', tasks.length], ['none', 'Unassigned', tasks.filter((t) => !t.assignee_id).length]].map(([v, l, n]) => (
+            {[[me.id, 'Assigned to me', active.filter((t) => t.assignee_id === me.id).length], ['all', 'Everyone', active.length], ['none', 'Unassigned', active.filter((t) => !t.assignee_id).length]].map(([v, l, n]) => (
               <button key={v} onClick={() => setWho(v)} aria-pressed={who === v} className={`flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full px-3 py-1.5 sm:px-4 ${who === v ? 'bg-snow text-ink' : 'text-snow/65 hover:text-snow'}`}>{l}<span className={`text-xs ${who === v ? 'text-ink/55' : 'text-snow/40'}`}>{n}</span></button>
             ))}
           </div>

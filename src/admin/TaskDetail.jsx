@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { motion } from 'framer-motion'
 import { supabase } from '../lib/supabase'
 import { TimerButton } from './timer'
+import { checkFiles, loadFiles, uploadFiles, removeStored, FileList, FileButton } from './attachments'
 import { fmtMin } from './time'
 import { field, STATUSES, statusDot, Bar, Icon, Avatar, ErrorNote, fmtDate, fmtDateTime, isOverdue } from './ui'
 
@@ -18,6 +19,8 @@ const ago = (iso) => {
   return fmtDateTime(iso)
 }
 
+const fileMessage = (m) => (needsSetup(m) || /bucket not found|row-level security/i.test(m) ? 'File uploads are not set up yet. Run supabase/add-task-files.sql in the Supabase SQL Editor, then refresh.' : m)
+
 function Prop({ name, children }) {
   return <div><span className={lbl}>{name}</span>{children}</div>
 }
@@ -29,6 +32,16 @@ export default function TaskDetail({ task, projects, team, me, isSuper, onClose,
   const [comments, setComments] = useState(null)
   const [setupError, setSetupError] = useState('')
   const [tracked, setTracked] = useState(null)
+  const [files, setFiles] = useState([])
+  const [filesError, setFilesError] = useState('')
+  const [pending, setPending] = useState([]) // files chosen for the next comment
+  const [busy, setBusy] = useState('') // 'task' or 'comment' while uploading
+
+  useEffect(() => {
+    loadFiles(task.id).then(({ data, error }) => {
+      if (error) setFilesError(fileMessage(error.message)); else setFiles(data)
+    })
+  }, [task.id])
 
   useEffect(() => {
     const onKey = (e) => e.key === 'Escape' && onClose()
@@ -71,9 +84,36 @@ export default function TaskDetail({ task, projects, team, me, isSuper, onClose,
     save({ assignee_id: m ? m.user_id : null, assignee_email: m ? m.email : null })
   }
   async function remove() {
-    if (!window.confirm('Delete this task, its checklist and its comments?')) return
+    if (!window.confirm('Delete this task, its checklist, comments and files?')) return
     const { error } = await supabase.from('tasks').delete().eq('id', t.id)
-    if (error) setError(error.message); else onDeleted(t.id)
+    if (error) { setError(error.message); return }
+    await removeStored(files)
+    onDeleted(t.id)
+  }
+
+  /* ---- files ---- */
+  async function upload(list, commentId) {
+    const { rows, error } = await uploadFiles(list, { taskId: t.id, commentId, authorId: me.id })
+    setFiles((f) => [...f, ...rows])
+    if (error) setError(fileMessage(error.message))
+  }
+  async function attachToTask(list) {
+    const bad = checkFiles(list)
+    setError(bad)
+    if (bad) return
+    setBusy('task'); await upload(list, null); setBusy('')
+  }
+  function pickForComment(list) {
+    const bad = checkFiles(list)
+    setError(bad)
+    if (!bad) setPending((p) => [...p, ...list])
+  }
+  async function removeFile(f) {
+    if (!window.confirm(`Delete "${f.name}"?`)) return
+    const { error } = await supabase.from('task_files').delete().eq('id', f.id)
+    if (error) { setError(fileMessage(error.message)); return }
+    await removeStored([f])
+    setFiles((list) => list.filter((x) => x.id !== f.id))
   }
 
   /* ---- checklist ---- */
@@ -110,11 +150,15 @@ export default function TaskDetail({ task, projects, team, me, isSuper, onClose,
   async function addComment(e) {
     e.preventDefault()
     const form = e.currentTarget
-    const body = String(new FormData(form).get('body')).trim()
-    if (!body) return
+    const typed = String(new FormData(form).get('body')).trim()
+    if ((!typed && !pending.length) || busy) return
+    const body = typed || (pending.length > 1 ? 'Attached files' : 'Attached a file')
+    setBusy('comment')
     const { data, error } = await supabase.from('task_comments').insert({ task_id: t.id, body, author_id: me.id }).select().single()
-    if (error) { setError(friendly(error.message)); return }
+    if (error) { setBusy(''); setError(friendly(error.message)); return }
     const next = [...comments, data]; setComments(next); form.reset(); report(items, next)
+    if (pending.length) { await upload(pending, data.id); setPending([]) }
+    setBusy('')
   }
   async function removeComment(c) {
     if (!window.confirm('Delete this comment?')) return
@@ -122,6 +166,8 @@ export default function TaskDetail({ task, projects, team, me, isSuper, onClose,
     const { error } = await supabase.from('task_comments').delete().eq('id', c.id)
     if (error) { setError(friendly(error.message)); return }
     setComments(next); report(items, next)
+    await removeStored(files.filter((f) => f.comment_id === c.id))
+    setFiles((list) => list.filter((f) => f.comment_id !== c.id))
   }
 
   const person = (email, id) => team.find((m) => m.user_id === id) || team.find((m) => m.email === email) || (email ? { email } : null)
@@ -153,6 +199,14 @@ export default function TaskDetail({ task, projects, team, me, isSuper, onClose,
             </label>
 
             <ErrorNote error={error || setupError} />
+
+            {/* Task attachments */}
+            <section className="mt-8">
+              <h2 className="text-lg font-semibold tracking-[-0.02em]">Attachments {files.some((f) => !f.comment_id) ? <span className="text-snow/45">{files.filter((f) => !f.comment_id).length}</span> : null}</h2>
+              <p className="mt-1 text-sm text-snow/50">{filesError || 'Instructions for this task: images, PDF, Excel or CSV, up to 10 MB each.'}</p>
+              <FileList files={files.filter((f) => !f.comment_id)} onRemove={removeFile} />
+              {!filesError && <div className="mt-3"><FileButton label={busy === 'task' ? 'Uploading...' : 'Attach files'} onPick={attachToTask} disabled={!!busy} /></div>}
+            </section>
 
             {/* Checklist */}
             <section className="mt-8">
@@ -190,6 +244,7 @@ export default function TaskDetail({ task, projects, team, me, isSuper, onClose,
                         <p className="flex flex-wrap items-baseline gap-x-2 text-sm"><span className="font-semibold">{p?.full_name || c.author_email || 'Unknown'}</span><span className="text-xs text-snow/45">{ago(c.created_at)}</span>
                           {(c.author_id === me.id || isSuper) && <button onClick={() => removeComment(c)} className="ml-auto text-xs text-snow/35 hover:text-pink">Delete</button>}</p>
                         <p className="mt-1 whitespace-pre-wrap rounded-2xl rounded-tl-sm bg-white/[0.05] px-4 py-3 leading-relaxed text-snow/90">{c.body}</p>
+                        <FileList files={files.filter((f) => f.comment_id === c.id)} onRemove={c.author_id === me.id || isSuper ? removeFile : undefined} />
                       </div>
                     </li>
                   )
@@ -201,7 +256,20 @@ export default function TaskDetail({ task, projects, team, me, isSuper, onClose,
                   <textarea name="body" rows={3} maxLength={5000} placeholder="Write a comment. Press Ctrl+Enter to send." aria-label="New comment"
                     onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') e.currentTarget.form.requestSubmit() }}
                     className={`${field} resize-y text-sm`} />
-                  <button className="pill-white mt-2 rounded-full px-5 py-2 text-sm font-semibold">Comment</button>
+                  {pending.length > 0 && (
+                    <ul className="mt-2 flex flex-wrap gap-2">
+                      {pending.map((f, i) => (
+                        <li key={`${f.name}-${i}`} className="flex max-w-full items-center gap-2 rounded-full bg-white/10 py-1 pl-3 pr-2 text-xs">
+                          <span className="max-w-48 truncate">{f.name}</span>
+                          <button type="button" onClick={() => setPending((p) => p.filter((_, n) => n !== i))} aria-label={`Remove ${f.name}`} className="text-snow/50 hover:text-pink"><Icon name="x" className="h-3.5 w-3.5" /></button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    <button disabled={!!busy} className="pill-white rounded-full px-5 py-2 text-sm font-semibold disabled:opacity-50">{busy === 'comment' ? 'Sending...' : 'Comment'}</button>
+                    {!filesError && <FileButton label="Add file or image" onPick={pickForComment} disabled={!!busy} />}
+                  </div>
                 </div>
               </form>
             </section>

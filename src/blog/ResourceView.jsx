@@ -15,7 +15,7 @@ function GithubMark({ className = 'h-5 w-5' }) {
 }
 
 /* Stats card for the linked GitHub repository. */
-export function RepoCard({ r }) {
+export function RepoCard({ r, compact = false }) {
   if (!r.github_url) return null
   const p = parseRepo(r.github_url)
   const facts = [['Stars', fmtStars(r.github_stars)], ['Language', r.github_language || '–'], ['Licence', r.github_license || '–'], ['Updated', timeAgo(r.github_updated_at)]]
@@ -29,7 +29,7 @@ export function RepoCard({ r }) {
         </div>
         <span aria-hidden="true" className="text-pink transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5">↗</span>
       </div>
-      <dl className="mt-5 grid grid-cols-2 gap-4 sm:grid-cols-4">
+      <dl className={`mt-5 grid grid-cols-2 gap-4 ${compact ? '' : 'sm:grid-cols-4'}`}>
         {facts.map(([k, v]) => <div key={k}><dt className="text-xs text-snow/45">{k}</dt><dd className="mt-1 font-semibold">{v}</dd></div>)}
       </dl>
     </a>
@@ -37,13 +37,14 @@ export function RepoCard({ r }) {
 }
 
 /* One resource, as shown on the site and in the admin live preview. */
-export default function ResourceView({ r, preview = false }) {
+// `aside` means the page shows the repo card in a sidebar on wide screens.
+export default function ResourceView({ r, preview = false, aside = false }) {
   const html = renderMarkdown(r.body)
   return (
     <article>
       {r.tags?.length > 0 && <ul className="flex flex-wrap gap-2">{r.tags.map((t) => <li key={t} className="rounded-full bg-white/10 px-3 py-1 text-xs font-semibold text-snow/80">{t}</li>)}</ul>}
       <h1 className={`h-display mt-5 ${preview ? 'text-4xl' : 'text-[clamp(2.4rem,5.5vw,4.2rem)]'}`}>{r.title || 'Untitled'}</h1>
-      <div className="mt-8"><RepoCard r={r} /></div>
+      <div className={`mt-8 ${aside ? 'lg:hidden' : ''}`}><RepoCard r={r} /></div>
       <div className="prose-blog mt-8" dangerouslySetInnerHTML={{ __html: html || '<p>Nothing to preview yet.</p>' }} />
     </article>
   )

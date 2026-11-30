@@ -199,17 +199,21 @@ function useCoarse() {
   return c
 }
 
-function TaskCard({ t, who, counts, onOpen, onDrag, onDrop, onMove, onArchive }) {
+// Board order: saved position, falling back to creation time.
+const rank = (t) => t.position ?? Date.parse(t.created_at) / 1000
+const byRank = (a, b) => rank(a) - rank(b)
+
+function TaskCard({ t, who, counts, onOpen, onLift, onDrag, onDrop, onMove, onArchive }) {
   const moved = useRef(false)
   const coarse = useCoarse()
   return (
     <motion.div
-      layout layoutId={t.id} drag={!coarse} dragSnapToOrigin dragMomentum={false} dragElastic={0.12}
+      layout layoutId={t.id} data-task={t.id} drag={!coarse} dragSnapToOrigin dragMomentum={false} dragElastic={0.12}
       initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }}
       whileHover={{ y: -2 }}
       whileDrag={{ scale: 1.05, rotate: 2, zIndex: 60, boxShadow: '0 28px 50px -14px rgba(0,0,0,.75)' }}
       transition={{ type: 'spring', stiffness: 520, damping: 38 }}
-      onDragStart={() => { moved.current = true }}
+      onDragStart={() => { moved.current = true; onLift() }}
       onDrag={(_, info) => onDrag(info.point)}
       onDragEnd={(_, info) => { onDrop(t, info.point); setTimeout(() => { moved.current = false }, 80) }}
       onClick={() => { if (!moved.current) onOpen(t) }}
@@ -248,6 +252,14 @@ function TaskCard({ t, who, counts, onOpen, onDrag, onDrop, onMove, onArchive })
 
 function Board({ tasks, whoOf, counts, onMove, onOpen, onAdd, onArchive }) {
   const [over, setOver] = useState(null)
+  const [from, setFrom] = useState(null) // column of the card being dragged, kept above the others
+  // The task the dragged card should land in front of, or null for the bottom of the column.
+  const taskBelow = (col, dragged, pt) => {
+    const y = pt.y - window.scrollY
+    const el = [...document.querySelectorAll(`[data-col="${col}"] [data-task]`)]
+      .find((c) => { if (c.dataset.task === dragged) return false; const r = c.getBoundingClientRect(); return y < r.top + r.height / 2 })
+    return el ? el.dataset.task : null
+  }
   const colAt = (pt) => {
     const hit = document.elementsFromPoint(pt.x - window.scrollX, pt.y - window.scrollY).find((el) => el.dataset?.col)
     return hit ? hit.dataset.col : null
@@ -255,9 +267,9 @@ function Board({ tasks, whoOf, counts, onMove, onOpen, onAdd, onArchive }) {
   return (
     <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
       {STATUSES.map(([key, name, dot]) => {
-        const col = tasks.filter((t) => t.status === key)
+        const col = tasks.filter((t) => t.status === key).sort(byRank)
         return (
-          <motion.div layout key={key} data-col={key}
+          <motion.div layout key={key} data-col={key} style={{ position: 'relative', zIndex: from === key ? 50 : 0 }}
             animate={{ scale: over === key ? 1.015 : 1 }} transition={{ type: 'spring', stiffness: 400, damping: 30 }}
             className={`${card} min-h-[240px] p-4 transition-colors ${over === key ? 'border-pink/60 bg-pink/[0.07]' : ''}`}>
             <div className="mb-4 flex items-center gap-2 px-1 text-sm font-semibold">
@@ -266,8 +278,9 @@ function Board({ tasks, whoOf, counts, onMove, onOpen, onAdd, onArchive }) {
             <div className="grid gap-3">
               {col.map((t) => (
                 <TaskCard key={t.id} t={t} who={whoOf(t)} counts={counts[t.id]} onOpen={onOpen} onMove={onMove} onArchive={onArchive}
+                  onLift={() => setFrom(key)}
                   onDrag={(pt) => setOver(colAt(pt))}
-                  onDrop={(task, pt) => { setOver(null); const c = colAt(pt); if (c && c !== task.status) onMove(task.id, c) }} />
+                  onDrop={(task, pt) => { setOver(null); setFrom(null); const c = colAt(pt); if (c) onMove(task.id, c, taskBelow(c, task.id, pt)) }} />
               ))}
               <button onClick={() => onAdd(key)} className="flex items-center gap-2 rounded-xl px-2 py-2 text-sm text-snow/55 hover:bg-white/5 hover:text-snow"><Icon name="plus" className="h-4 w-4" />Add</button>
             </div>
@@ -335,11 +348,30 @@ export function ProjectDetail({ id, navigate, me, isSuper }) {
     })
   }, [id])
 
-  const move = useCallback(async (taskId, status) => {
+  // beforeId: undefined = status change only; a task id = place above it; null = place at the bottom.
+  const move = useCallback(async (taskId, status, beforeId) => {
     const prev = tasks
-    const done = status === 'done' ? new Date().toISOString() : null
-    setTasks((ts) => ts.map((t) => (t.id === taskId ? { ...t, status, completed_at: done } : t)))
-    const { error } = await supabase.from('tasks').update({ status, completed_at: done }).eq('id', taskId)
+    const task = tasks.find((t) => t.id === taskId)
+    if (!task) return
+    const changes = {}
+    if (status !== task.status) {
+      changes.status = status
+      changes.completed_at = status === 'done' ? new Date().toISOString() : null
+    }
+    if (beforeId !== undefined && 'position' in task) { // skipped until the position column exists
+      const col = tasks.filter((t) => t.status === status && !t.archived_at).sort(byRank)
+      const was = col.findIndex((t) => t.id === taskId)
+      const others = col.filter((t) => t.id !== taskId)
+      const found = others.findIndex((t) => t.id === beforeId)
+      const at = found < 0 ? others.length : found
+      if (at !== was && others.length) {
+        const above = others[at - 1], below = others[at]
+        changes.position = above && below ? (rank(above) + rank(below)) / 2 : above ? rank(above) + 1 : rank(below) - 1
+      }
+    }
+    if (!Object.keys(changes).length) return
+    setTasks((ts) => ts.map((t) => (t.id === taskId ? { ...t, ...changes } : t)))
+    const { error } = await supabase.from('tasks').update(changes).eq('id', taskId)
     if (error) { setTasks(prev); setError(error.message) }
   }, [tasks])
 
@@ -400,7 +432,7 @@ export function ProjectDetail({ id, navigate, me, isSuper }) {
       <div className="mb-5 mt-10 flex flex-wrap items-end justify-between gap-4">
         <div>
           <h2 className="text-2xl font-bold tracking-[-0.03em]">Tasks <span className="text-snow/45">{shown.length}{shown.length !== tasks.length ? ` of ${tasks.length}` : ''}</span></h2>
-          <p className="mt-1 text-sm text-snow/55">{view === 'board' ? 'Drag a card (or use its menu on a phone) to change its status. Click a card for details, checklist and comments.' : 'Tick a task to mark it done. Click a title for details.'}</p>
+          <p className="mt-1 text-sm text-snow/55">{view === 'board' ? 'Drag a card to reorder it or change its status (on a phone, use its menu). Click a card for details, checklist and comments.' : 'Tick a task to mark it done. Click a title for details.'}</p>
         </div>
         <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
           <div className="glass flex max-w-full overflow-x-auto rounded-full p-1 text-sm font-semibold [scrollbar-width:none]" role="group" aria-label="Filter tasks by assignee">

@@ -64,6 +64,11 @@ alter table public.tasks    add column if not exists created_by_email text defau
 -- Archived tasks (done cards can be archived out of the board).
 alter table public.tasks add column if not exists archived_at timestamptz;
 
+-- Card order on the project board (lower shows higher). Existing tasks keep their created order.
+alter table public.tasks add column if not exists position double precision;
+update public.tasks set position = extract(epoch from created_at) where position is null;
+alter table public.tasks alter column position set default extract(epoch from now());
+
 -- Task assignment: who is responsible for a task.
 alter table public.tasks add column if not exists assignee_id uuid references auth.users (id) on delete set null;
 alter table public.tasks add column if not exists assignee_email text;

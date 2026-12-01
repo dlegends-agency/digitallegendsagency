@@ -5,7 +5,8 @@ import { supabase } from '../lib/supabase'
 import { assigneeColumns, AssigneePicker } from './assignees'
 import { useTeam } from './data'
 import { remember, brainError } from './memory'
-import { field, card, btnGhost, ErrorNote, PageHeader, todayStr, fmtDate, PRIORITY } from './ui'
+import { useChats } from './chats'
+import { field, card, btnGhost, ErrorNote, PageHeader, todayStr, fmtDate, fmtDateTime, Icon, PRIORITY } from './ui'
 
 const IDEAS = [
   ['Latest meeting', 'Read the latest meeting document, summarise it, and propose tasks with a project and assignees for each.', true],
@@ -22,9 +23,9 @@ const sameName = (member, name) => [member.full_name, member.email.split('@')[0]
   .some((x) => x && x.toLowerCase() === name.trim().toLowerCase())
 
 // Donna's suggestions. Project and people can be changed before anything is created.
-function Proposals({ tasks, me, team, projects }) {
+function Proposals({ tasks, me, team, projects, created = [], onCreated }) {
   const [edits, setEdits] = useState({})
-  const [status, setStatus] = useState({}) // index -> 'saving' | 'done' | error message
+  const [status, setStatus] = useState(() => Object.fromEntries(created.map((i) => [i, 'done']))) // index -> 'saving' | 'done' | error message
   const idsFor = (names) => [...new Set((names || []).map((n) => team.find((m) => sameName(m, n))?.user_id).filter(Boolean))]
   const get = (t, i) => ({ project_id: projects.some((p) => p.id === t.project_id) ? t.project_id : '', assignees: idsFor(t.assignees), ...edits[i] })
   const set = (i, patch) => setEdits((e) => ({ ...e, [i]: { ...e[i], ...patch } }))
@@ -48,6 +49,7 @@ function Proposals({ tasks, me, team, projects }) {
     // Until the notifications SQL has been updated there is no created_via column.
     if (error && /created_via/.test(error.message)) ({ error } = await supabase.from('tasks').insert(row))
     setStatus((s) => ({ ...s, [i]: error ? error.message : 'done' }))
+    if (!error) onCreated(i)
   }
   async function createAll() {
     for (let i = 0; i < tasks.length; i++) await create(i)
@@ -92,13 +94,14 @@ function Proposals({ tasks, me, team, projects }) {
 }
 
 // Facts Donna suggests keeping. The wording can be fixed before saving.
-function Memories({ memories, source }) {
+function Memories({ memories, source, saved = [], onSaved }) {
   const [text, setText] = useState({})
-  const [status, setStatus] = useState({}) // index -> 'saving' | 'done' | error message
+  const [status, setStatus] = useState(() => Object.fromEntries(saved.map((i) => [i, 'done']))) // index -> 'saving' | 'done' | error message
   async function save(i) {
     setStatus((s) => ({ ...s, [i]: 'saving' }))
     const error = await remember({ ...memories[i], content: text[i] ?? memories[i].content }, source)
     setStatus((s) => ({ ...s, [i]: error ? brainError(error) : 'done' }))
+    if (!error) onSaved(i)
   }
   return (
     <ul className="mt-3 grid gap-2">
@@ -120,7 +123,10 @@ function Memories({ memories, source }) {
 }
 
 export default function AI({ me }) {
-  const [messages, setMessages] = useState([])
+  const chats = useChats()
+  const { id: chatId, messages } = chats.open
+  const [showHistory, setShowHistory] = useState(false)
+  const [asking, setAsking] = useState(null) // the question waiting for an answer
   const [input, setInput] = useState('')
   const [includeDocs, setIncludeDocs] = useState(false)
   const [includeMeeting, setIncludeMeeting] = useState(false)
@@ -132,14 +138,14 @@ export default function AI({ me }) {
   const [error, setError] = useState('')
   const end = useRef(null)
 
-  useEffect(() => { if (messages.length) end.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }) }, [messages, busy])
+  useEffect(() => { if (messages.length || asking) end.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }) }, [messages, asking])
 
   async function ask(question, meeting = includeMeeting) {
     question = question.trim()
     if (!question || busy) return
     setIncludeMeeting(meeting)
     const next = [...messages, { role: 'user', content: question }]
-    setMessages(next); setInput(''); setBusy(true); setError('')
+    setAsking({ chatId, question }); setInput(''); setBusy(true); setError('')
     try {
       const { data } = await supabase.auth.getSession()
       const res = await fetch('/api/ai', {
@@ -160,33 +166,59 @@ export default function AI({ me }) {
           : `The server did not send an answer (error ${res.status}). Try again. If it keeps happening, check the function logs in Cloudflare.`)
       }
       if (!res.ok) throw new Error(out.error || 'Something went wrong.')
-      setMessages([...next, { role: 'assistant', content: out.reply, tasks: out.tasks, memories: out.memories, recalled: out.recalled, meeting: out.meeting }])
+      // Saved to the chat it was asked in, even if you have moved to another one or left the page.
+      chats.commit(chatId, [...next, { role: 'assistant', content: out.reply, tasks: out.tasks, memories: out.memories, recalled: out.recalled, meeting: out.meeting }])
     } catch (e) {
       // Put the question back so it can be sent again.
-      setMessages(messages); setInput(question); setError(e.message)
+      setInput(question); setError(e.message)
     }
+    setAsking(null)
     setBusy(false)
   }
 
   return (
     <div className="mx-auto max-w-3xl">
       <PageHeader title="Donna" sub="Ask about your projects, tasks and meetings, or have Donna draft new tasks.">
-        {messages.length > 0 && <button onClick={() => { setMessages([]); setError('') }} disabled={busy} className={btnGhost}>New chat</button>}
+        <button onClick={() => setShowHistory((v) => !v)} aria-expanded={showHistory} className={btnGhost}>History</button>
+        {messages.length > 0 && <button onClick={() => { chats.start(); setError('') }} className={btnGhost}>New chat</button>}
       </PageHeader>
+
+      <ErrorNote error={chats.error} />
+      {showHistory && (
+        <div className={`${card} mb-6 max-h-96 overflow-y-auto p-2`}>
+          {!chats.list.length && <p className="p-3 text-sm text-snow/55">No saved chats yet.</p>}
+          <ul>
+            {chats.list.map((c) => (
+              <li key={c.id} className={`flex items-center gap-2 rounded-xl ${c.id === chatId ? 'bg-white/10' : 'hover:bg-white/[0.05]'}`}>
+                <button onClick={() => { chats.load(c.id); setShowHistory(false); setError('') }} className="min-w-0 flex-1 px-3 py-2.5 text-left">
+                  <span className="block truncate text-sm font-semibold">{c.title}</span>
+                  <span className="block text-xs text-snow/45">{fmtDateTime(c.updated_at)}</span>
+                </button>
+                <button onClick={() => window.confirm('Delete this chat?') && chats.remove(c.id)} aria-label={`Delete chat ${c.title}`} className="p-3 text-snow/30 hover:text-pink"><Icon name="trash" className="h-4 w-4" /></button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       <div className="grid gap-4" aria-live="polite">
         {messages.map((m, i) => (m.role === 'user'
-          ? <p key={i} className="justify-self-end whitespace-pre-wrap rounded-2xl rounded-br-sm bg-white/10 px-4 py-3">{m.content}</p>
+          ? <p key={`${chatId}-${i}`} className="justify-self-end whitespace-pre-wrap rounded-2xl rounded-br-sm bg-white/10 px-4 py-3">{m.content}</p>
           : (
-            <div key={i} className="min-w-0">
+            <div key={`${chatId}-${i}`} className="min-w-0">
               {m.meeting && <p className="mb-2 text-xs text-snow/45">Read: {m.meeting.name} ({m.meeting.date}){m.meeting.cut ? ' · only the first part fit' : ''}</p>}
               {m.content && <div className={`${card} overflow-x-auto p-5 leading-relaxed [&_h1]:text-xl [&_h1]:font-bold [&_h2]:text-lg [&_h2]:font-bold [&_h3]:font-bold [&_li]:ml-5 [&_ol]:list-decimal [&_p+p]:mt-3 [&_td]:border [&_td]:border-white/15 [&_td]:px-3 [&_td]:py-1.5 [&_th]:border [&_th]:border-white/15 [&_th]:px-3 [&_th]:py-1.5 [&_ul]:list-disc`} dangerouslySetInnerHTML={{ __html: render(m.content) }} />}
-              {m.tasks?.length > 0 && <Proposals tasks={m.tasks} me={me} team={team} projects={projects} />}
-              {m.memories?.length > 0 && <Memories memories={m.memories} source={m.meeting ? `${m.meeting.name} (${m.meeting.date})` : 'a chat with Donna'} />}
+              {m.tasks?.length > 0 && <Proposals tasks={m.tasks} me={me} team={team} projects={projects} created={m.created} onCreated={(n) => chats.mark(chatId, i, 'created', n)} />}
+              {m.memories?.length > 0 && <Memories memories={m.memories} source={m.meeting ? `${m.meeting.name} (${m.meeting.date})` : 'a chat with Donna'} saved={m.saved} onSaved={(n) => chats.mark(chatId, i, 'saved', n)} />}
               {m.recalled?.length > 0 && <p className="mt-2 text-xs text-snow/40">Brain notes read: {m.recalled.slice(0, 8).join(', ')}{m.recalled.length > 8 ? ` and ${m.recalled.length - 8} more` : ''}</p>}
             </div>
           )))}
-        {busy && <p className="text-sm text-snow/55">Thinking...</p>}
+        {asking?.chatId === chatId && (
+          <>
+            <p className="justify-self-end whitespace-pre-wrap rounded-2xl rounded-br-sm bg-white/10 px-4 py-3">{asking.question}</p>
+            <p className="text-sm text-snow/55">Thinking...</p>
+          </>
+        )}
         <div ref={end} />
       </div>
 
@@ -204,7 +236,7 @@ export default function AI({ me }) {
       </form>
       <p className="mt-2 text-xs text-snow/40">Your question, workspace tasks, brain notes and any meeting you include are sent to an external AI service. Donna can be wrong, so check before creating tasks.</p>
 
-      {!messages.length && (
+      {!messages.length && !asking && (
         <div className="mt-6 grid gap-3 sm:grid-cols-2">
           {IDEAS.map(([name, prompt, meeting]) => (
             <button key={name} onClick={() => ask(prompt, !!meeting)} disabled={busy} className={`${card} p-4 text-left hover:border-white/30`}>

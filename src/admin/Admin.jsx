@@ -13,6 +13,7 @@ import Users from './Users'
 import Blog from './Blog'
 import Resources from './Resources'
 import Insights from './Insights'
+import Docs from './Docs'
 import { TimerProvider } from './timer'
 import { useNotifications, NotificationPanel } from './notifications'
 
@@ -79,6 +80,7 @@ function Locked() {
 const nav = [
   { to: 'today', label: 'Today', icon: 'sun' },
   { to: 'projects', label: 'Projects', icon: 'folder' },
+  { to: 'docs', label: 'Docs', icon: 'doc' },
   { to: 'insights', label: 'Insights', icon: 'insights' },
   { to: 'log', label: 'Log', icon: 'clock' },
 ]
@@ -134,6 +136,7 @@ function Dashboard({ session, role }) {
   else if (route === 'analytics') page = <Analytics />
   else if (route === 'content') page = <Content />
   else if (route === 'resources') page = <Resources seg={seg} navigate={navigate} key={seg[1] || 'list'} />
+  else if (route === 'docs') page = <Docs seg={seg} navigate={navigate} me={session.user} isSuper={isSuper} key={seg[1] || 'list'} />
   else if (route === 'insights') page = <Insights me={session.user} />
   else if (route === 'blog') page = <Blog seg={seg} navigate={navigate} me={session.user} key={seg[1] || 'list'} />
   else if (route === 'log') page = <Log />

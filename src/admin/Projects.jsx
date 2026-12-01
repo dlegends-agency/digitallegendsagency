@@ -186,7 +186,7 @@ function NewTaskModal({ defaults = {}, projects, team, me, onClose, onSaved }) {
               ))}
             </ul>
           )}
-          <div className="mt-2 flex flex-wrap items-center gap-3"><FileButton label="Add files or images" onPick={pick} disabled={busy} /><span className="text-xs text-snow/45">PDF, Excel, CSV or images, 10 MB each</span></div>
+          <div className="mt-2 flex flex-wrap items-center gap-3"><FileButton label="Add files or images" onPick={pick} disabled={busy} /><span className="text-xs text-snow/45">PDF, Word, Excel, CSV or images, 10 MB each</span></div>
         </div>
         <div className="grid gap-4 sm:grid-cols-3">
           <label className={label}>Status

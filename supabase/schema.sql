@@ -681,10 +681,11 @@ drop policy if exists "admins delete task files" on public.task_files;
 create policy "admins delete task files" on public.task_files
   for delete to authenticated using (public.is_admin());
 
--- PRIVATE storage bucket (10 MB per file): images, PDF, Excel, CSV.
+-- PRIVATE storage bucket (10 MB per file): images, PDF, Word, Excel, CSV.
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values ('task-files', 'task-files', false, 10485760, array[
   'image/jpeg', 'image/png', 'image/webp', 'image/gif', 'application/pdf', 'text/csv',
+  'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   'application/vnd.ms-excel', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'])
 on conflict (id) do update
   set public = false, file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;

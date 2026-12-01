@@ -6,6 +6,7 @@ const BUCKET = 'task-files'
 const MAX_MB = 10
 const TYPES = {
   jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif',
+  doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   pdf: 'application/pdf', csv: 'text/csv', xls: 'application/vnd.ms-excel',
   xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
 }
@@ -16,7 +17,7 @@ const fmtSize = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Mat
 // Returns a message for the first file that cannot be uploaded, or '' if all are fine.
 export function checkFiles(files) {
   for (const f of files) {
-    if (!TYPES[ext(f.name)]) return `"${f.name}" is not supported. Use an image, PDF, Excel or CSV file.`
+    if (!TYPES[ext(f.name)]) return `"${f.name}" is not supported. Use an image, PDF, Word, Excel or CSV file.`
     if (f.size > MAX_MB * 1048576) return `"${f.name}" is larger than ${MAX_MB} MB.`
   }
   return ''

@@ -211,7 +211,7 @@ export default function TaskDetail({ task, projects, team, me, isSuper, onClose,
             {/* Task attachments */}
             <section className="mt-8">
               <h2 className="text-lg font-semibold tracking-[-0.02em]">Attachments {files.some((f) => !f.comment_id) ? <span className="text-snow/45">{files.filter((f) => !f.comment_id).length}</span> : null}</h2>
-              <p className="mt-1 text-sm text-snow/50">{filesError || 'Instructions for this task: YouTube links, images, PDF, Excel or CSV (10 MB per file).'}</p>
+              <p className="mt-1 text-sm text-snow/50">{filesError || 'Instructions for this task: YouTube links, images, PDF, Word, Excel or CSV (10 MB per file).'}</p>
               <FileList files={files.filter((f) => !f.comment_id)} onRemove={removeFile} />
               {!filesError && (
                 <div className="mt-3 grid justify-items-start gap-3">

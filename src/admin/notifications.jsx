@@ -59,7 +59,7 @@ export function NotificationPanel({ notes, me, isSuper, onClose }) {
     setError(''); setProjects(p.data || []); setTask(t.data)
   }
 
-  const who = (email) => team.find((m) => m.email === email) || (email ? { email } : null)
+  const who = (email) => (email === 'donna' ? { full_name: 'Donna', email } : team.find((m) => m.email === email) || (email ? { email } : null))
 
   return (
     <>

@@ -36,14 +36,17 @@ function Proposals({ tasks, me, team, projects }) {
     setStatus((s) => ({ ...s, [i]: 'saving' }))
     // A task with no project and nobody on it would be invisible in quick tasks, so it goes to whoever approved it.
     const ids = assignees.length || project_id ? assignees : [me.id]
-    const { error } = await supabase.from('tasks').insert({
+    const row = {
       title: task.title.slice(0, 300),
       description: task.description?.slice(0, 5000) || null,
       priority: PRIORITY[task.priority] ? task.priority : 'medium',
       due_date: /^\d{4}-\d{2}-\d{2}$/.test(task.due_date) ? task.due_date : null,
       project_id: project_id || null,
       ...assigneeColumns(ids, team, ids.length > 1),
-    })
+    }
+    let { error } = await supabase.from('tasks').insert({ ...row, created_via: 'donna' })
+    // Until the notifications SQL has been updated there is no created_via column.
+    if (error && /created_via/.test(error.message)) ({ error } = await supabase.from('tasks').insert(row))
     setStatus((s) => ({ ...s, [i]: error ? error.message : 'done' }))
   }
   async function createAll() {
@@ -76,6 +79,7 @@ function Proposals({ tasks, me, team, projects }) {
                     {projects.map((p) => <option key={p.id} value={p.id} className="bg-ink">{p.name}</option>)}
                   </select>
                   <AssigneePicker value={assignees} team={team} me={me} onChange={(ids) => set(i, { assignees: ids })} />
+                  {!assignees.length && <p className="mt-2 text-xs text-amber-300">{project_id ? 'Nobody is picked, so nobody will be notified.' : 'Nobody is picked, so this will be assigned to you.'}</p>}
                 </div>
               )}
               {failed && <ErrorNote error={state} />}

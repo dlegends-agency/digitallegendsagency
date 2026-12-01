@@ -41,6 +41,9 @@ as $$
 $$;
 revoke all on function public.mentioned_users(text) from public, anon, authenticated;
 
+-- Tasks approved from Donna are marked, so every assignee is told, including the person who approved them.
+alter table public.tasks add column if not exists created_via text;
+
 create or replace function public.notify_task()
 returns trigger
 language plpgsql security definer set search_path = public
@@ -51,6 +54,7 @@ declare
   old_ids uuid[] := '{}';
   now_text text := concat_ws(' ', new.description, array_to_string(new.tags, ', '));
   old_text text := '';
+  from_donna boolean := tg_op = 'INSERT' and coalesce(to_jsonb(new) ->> 'created_via', '') = 'donna';
 begin
   now_ids := case when cardinality(new.assignee_ids) > 0 then new.assignee_ids else array_remove(array[new.assignee_id], null) end;
   if tg_op = 'UPDATE' then
@@ -59,9 +63,9 @@ begin
   end if;
 
   insert into public.notifications (user_id, task_id, kind, message, actor_email)
-  select a.user_id, new.id, 'assigned', 'assigned you to "' || new.title || '"', actor
+  select a.user_id, new.id, 'assigned', 'assigned you to "' || new.title || '"', case when from_donna then 'donna' else actor end
   from public.admins a
-  where a.user_id = any (now_ids) and not a.user_id = any (old_ids) and a.user_id is distinct from auth.uid();
+  where a.user_id = any (now_ids) and not a.user_id = any (old_ids) and (from_donna or a.user_id is distinct from auth.uid());
 
   insert into public.notifications (user_id, task_id, kind, message, actor_email)
   select m, new.id, 'mentioned', 'tagged you in "' || new.title || '"', actor

@@ -121,7 +121,11 @@ export default function AI({ me }) {
         }),
       })
       const out = res.headers.get('content-type')?.includes('application/json') ? await res.json() : null
-      if (!out) throw new Error('The AI service is only available on the deployed site, not on this server.')
+      if (!out) {
+        throw new Error(['localhost', '127.0.0.1'].includes(window.location.hostname)
+          ? 'Donna only works on the deployed site, not on this local server.'
+          : `The server did not send an answer (error ${res.status}). Try again. If it keeps happening, check the function logs in Cloudflare.`)
+      }
       if (!res.ok) throw new Error(out.error || 'Something went wrong.')
       setMessages([...next, { role: 'assistant', content: out.reply, tasks: out.tasks, meeting: out.meeting }])
     } catch (e) {

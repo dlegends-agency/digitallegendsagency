@@ -117,7 +117,17 @@ async function workspace(db, includeDocs, today) {
   return text
 }
 
-export async function onRequestPost({ request, env }) {
+export async function onRequestPost(context) {
+  // Anything unexpected still comes back as a readable message, not Cloudflare's error page.
+  try {
+    return await handle(context)
+  } catch (error) {
+    console.error('ai', error)
+    return json({ error: `The assistant failed: ${String(error?.message || error).slice(0, 200)}` }, 500)
+  }
+}
+
+async function handle({ request, env }) {
   const token = request.headers.get('authorization')?.replace(/^Bearer /i, '')
   if (!token) return json({ error: 'Please sign in again.' }, 401)
 
@@ -155,6 +165,8 @@ export async function onRequestPost({ request, env }) {
     const openRouter = new URL(base).hostname === 'openrouter.ai'
     const res = await fetch(`${base}/chat/completions`, {
       method: 'POST',
+      // Give up before Cloudflare does, so the person gets a readable message.
+      signal: AbortSignal.timeout(85000),
       headers: { authorization: `Bearer ${env.AI_API_KEY}`, 'content-type': 'application/json', ...(openRouter ? { 'x-title': 'DLA Admin' } : {}) },
       body: JSON.stringify({
         model: env.ASSISTANT_MODEL || MODEL,
@@ -170,11 +182,11 @@ export async function onRequestPost({ request, env }) {
     if (!res.ok || !choice || choice.error) {
       const status = res.ok ? out?.error?.code || choice?.error?.code || 502 : res.status
       console.error('ai', status, out?.error?.message || choice?.error?.message)
-      if (status === 401) return json({ error: 'The API key was rejected. Check AI_API_KEY in Cloudflare.' }, 502)
-      if (status === 402) return json({ error: 'The AI account is out of credits.' }, 502)
-      if (status === 404) return json({ error: 'No provider is available for this model. Check ASSISTANT_MODEL. Free models often need AI_ALLOW_DATA_COLLECTION, which lets providers keep your data.' }, 502)
+      if (status === 401) return json({ error: 'The API key was rejected. Check AI_API_KEY in Cloudflare.' }, 424)
+      if (status === 402) return json({ error: 'The AI account is out of credits.' }, 424)
+      if (status === 404) return json({ error: 'No provider is available for this model. Check ASSISTANT_MODEL. Free models often need AI_ALLOW_DATA_COLLECTION, which lets providers keep your data.' }, 424)
       if (status === 429) return json({ error: 'The assistant is busy. Try again in a minute.' }, 429)
-      return json({ error: `The AI service returned an error (${status}).` }, 502)
+      return json({ error: `The AI service returned an error (${status}).` }, 424)
     }
     if (choice.finish_reason === 'content_filter' || choice.message?.refusal) return json({ error: 'The assistant could not help with that request.' }, 422)
 
@@ -185,7 +197,8 @@ export async function onRequestPost({ request, env }) {
     return json({ reply: cut ? `${reply}\n\n_The answer was cut off. Try asking for less at once._` : reply, tasks, meeting: meeting && { name: meeting.name, date: meeting.date, cut: meeting.cut } })
   } catch (error) {
     console.error('ai', error)
-    if (error instanceof DriveError) return json({ error: error.message }, 502)
+    if (error instanceof DriveError) return json({ error: error.message }, 424)
+    if (error.name === 'TimeoutError') return json({ error: 'The AI model took too long to answer. Try again, or set a faster ASSISTANT_MODEL.' }, 424)
     return json({ error: 'The assistant could not answer. Try again.' }, 500)
   }
 }

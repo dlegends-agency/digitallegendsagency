@@ -4,7 +4,7 @@ import { supabase } from '../lib/supabase'
 import { checkFiles, uploadFiles, addVideos, FileButton, VideoInput, VideoCard } from './attachments'
 import {
   field, label, btnWhite, btnGhost, card, STATUSES, PRIORITY,
-  fmtDate, isOverdue, todayStr, Icon, Modal, Ring, Bar, Avatar, ErrorNote, PageHeader,
+  fmtDate, isOverdue, todayStr, Icon, Modal, Ring, Bar, ErrorNote, PageHeader,
 } from './ui'
 import { assigneeIds, isAssigned, peopleOf, assigneeColumns, assigneeNames, AssigneeStack, AssigneePicker } from './assignees'
 import { useCategories, useTeam, COLORS, COLOR_NAMES } from './data'

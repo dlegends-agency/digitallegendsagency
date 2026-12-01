@@ -4,6 +4,7 @@ import { marked } from 'marked'
 import { supabase } from '../lib/supabase'
 import { assigneeColumns, AssigneePicker } from './assignees'
 import { useTeam } from './data'
+import { remember, brainError } from './memory'
 import { field, card, btnGhost, ErrorNote, PageHeader, todayStr, fmtDate, PRIORITY } from './ui'
 
 const IDEAS = [
@@ -86,6 +87,34 @@ function Proposals({ tasks, me, team, projects }) {
   )
 }
 
+// Facts Donna suggests keeping. The wording can be fixed before saving.
+function Memories({ memories, source }) {
+  const [text, setText] = useState({})
+  const [status, setStatus] = useState({}) // index -> 'saving' | 'done' | error message
+  async function save(i) {
+    setStatus((s) => ({ ...s, [i]: 'saving' }))
+    const error = await remember({ ...memories[i], content: text[i] ?? memories[i].content }, source)
+    setStatus((s) => ({ ...s, [i]: error ? brainError(error) : 'done' }))
+  }
+  return (
+    <ul className="mt-3 grid gap-2">
+      {memories.map((m, i) => {
+        const state = status[i]
+        return (
+          <li key={i} className="rounded-2xl border border-white/12 bg-white/[0.04] p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="min-w-0 text-sm"><span className="text-snow/45">Remember in </span><span className="font-semibold">{m.title}</span></p>
+              <button onClick={() => save(i)} disabled={state === 'saving' || state === 'done'} className={btnGhost}>{state === 'done' ? 'Remembered' : state === 'saving' ? 'Saving...' : 'Remember this'}</button>
+            </div>
+            <textarea value={text[i] ?? m.content} onChange={(e) => setText((t) => ({ ...t, [i]: e.target.value }))} disabled={state === 'done'} rows={2} aria-label={`Memory for ${m.title}`} className={`${field} mt-2 resize-y text-sm`} />
+            {state && state !== 'saving' && state !== 'done' && <ErrorNote error={state} />}
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
 export default function AI({ me }) {
   const [messages, setMessages] = useState([])
   const [input, setInput] = useState('')
@@ -117,7 +146,7 @@ export default function AI({ me }) {
           includeDocs,
           includeMeeting: meeting,
           // Earlier proposals go back as text so follow-up questions make sense.
-          messages: next.map((m) => ({ role: m.role, content: [m.content, m.tasks?.length ? `Proposed tasks: ${m.tasks.map((t) => t.title).join('; ')}` : ''].filter(Boolean).join('\n\n') })),
+          messages: next.map((m) => ({ role: m.role, content: [m.content, m.tasks?.length ? `Proposed tasks: ${m.tasks.map((t) => t.title).join('; ')}` : '', m.memories?.length ? `Suggested memories: ${m.memories.map((x) => x.content).join('; ')}` : ''].filter(Boolean).join('\n\n') })),
         }),
       })
       const out = res.headers.get('content-type')?.includes('application/json') ? await res.json() : null
@@ -127,7 +156,7 @@ export default function AI({ me }) {
           : `The server did not send an answer (error ${res.status}). Try again. If it keeps happening, check the function logs in Cloudflare.`)
       }
       if (!res.ok) throw new Error(out.error || 'Something went wrong.')
-      setMessages([...next, { role: 'assistant', content: out.reply, tasks: out.tasks, meeting: out.meeting }])
+      setMessages([...next, { role: 'assistant', content: out.reply, tasks: out.tasks, memories: out.memories, recalled: out.recalled, meeting: out.meeting }])
     } catch (e) {
       // Put the question back so it can be sent again.
       setMessages(messages); setInput(question); setError(e.message)
@@ -149,6 +178,8 @@ export default function AI({ me }) {
               {m.meeting && <p className="mb-2 text-xs text-snow/45">Read: {m.meeting.name} ({m.meeting.date}){m.meeting.cut ? ' · only the first part fit' : ''}</p>}
               {m.content && <div className={`${card} overflow-x-auto p-5 leading-relaxed [&_h1]:text-xl [&_h1]:font-bold [&_h2]:text-lg [&_h2]:font-bold [&_h3]:font-bold [&_li]:ml-5 [&_ol]:list-decimal [&_p+p]:mt-3 [&_td]:border [&_td]:border-white/15 [&_td]:px-3 [&_td]:py-1.5 [&_th]:border [&_th]:border-white/15 [&_th]:px-3 [&_th]:py-1.5 [&_ul]:list-disc`} dangerouslySetInnerHTML={{ __html: render(m.content) }} />}
               {m.tasks?.length > 0 && <Proposals tasks={m.tasks} me={me} team={team} projects={projects} />}
+              {m.memories?.length > 0 && <Memories memories={m.memories} source={m.meeting ? `${m.meeting.name} (${m.meeting.date})` : 'a chat with Donna'} />}
+              {m.recalled?.length > 0 && <p className="mt-2 text-xs text-snow/40">Brain notes read: {m.recalled.slice(0, 8).join(', ')}{m.recalled.length > 8 ? ` and ${m.recalled.length - 8} more` : ''}</p>}
             </div>
           )))}
         {busy && <p className="text-sm text-snow/55">Thinking...</p>}
@@ -167,7 +198,7 @@ export default function AI({ me }) {
           <button disabled={busy || !input.trim()} className="pill-white rounded-full px-5 py-2 text-sm font-semibold disabled:opacity-50">Ask</button>
         </div>
       </form>
-      <p className="mt-2 text-xs text-snow/40">Your question, workspace tasks and any meeting you include are sent to an external AI service. Donna can be wrong, so check before creating tasks.</p>
+      <p className="mt-2 text-xs text-snow/40">Your question, workspace tasks, brain notes and any meeting you include are sent to an external AI service. Donna can be wrong, so check before creating tasks.</p>
 
       {!messages.length && (
         <div className="mt-6 grid gap-3 sm:grid-cols-2">

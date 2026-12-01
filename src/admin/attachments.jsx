@@ -1,5 +1,6 @@
+import { useState } from 'react'
 import { supabase } from '../lib/supabase'
-import { Icon } from './ui'
+import { field, Icon } from './ui'
 
 const BUCKET = 'task-files'
 const MAX_MB = 10
@@ -21,11 +22,35 @@ export function checkFiles(files) {
   return ''
 }
 
-// Adds a temporary signed link to each row (the bucket is private).
+// YouTube links are stored as task_files rows too (nothing goes to storage): path ends with the video id.
+const YT = 'video/youtube'
+const isVideo = (f) => f.mime === YT
+const videoId = (f) => f.path.split('/').pop()
+export function youtubeId(link) {
+  try {
+    const u = new URL(/^https?:/i.test(link) ? link : `https://${link}`)
+    const host = u.hostname.replace(/^(www|m|music)\./, '')
+    const id = host === 'youtu.be' ? u.pathname.split('/')[1]
+      : host === 'youtube.com' ? (u.searchParams.get('v') || u.pathname.match(/^\/(?:shorts|embed|live)\/([^/]+)/)?.[1])
+        : null
+    return /^[\w-]{11}$/.test(id || '') ? id : null
+  } catch { return null }
+}
+const thumb = (id) => `https://i.ytimg.com/vi/${id}/mqdefault.jpg`
+const watch = (id) => `https://www.youtube.com/watch?v=${id}`
+
+export async function addVideos(ids, { taskId, authorId }) {
+  if (!ids.length) return { rows: [], error: null }
+  const { data, error } = await supabase.from('task_files')
+    .insert(ids.map((id) => ({ task_id: taskId, name: `YouTube video ${id}`, path: `youtube/${taskId}/${id}`, mime: YT, author_id: authorId }))).select()
+  return { rows: await withUrls(data || []), error }
+}
+
+// Adds a link to each row: YouTube for videos, a temporary signed link for files (the bucket is private).
 async function withUrls(rows) {
-  if (!rows.length) return rows
-  const { data } = await supabase.storage.from(BUCKET).createSignedUrls(rows.map((r) => r.path), 3600)
-  return rows.map((r) => ({ ...r, url: data?.find((d) => d.path === r.path)?.signedUrl }))
+  const stored = rows.filter((r) => !isVideo(r))
+  const { data } = stored.length ? await supabase.storage.from(BUCKET).createSignedUrls(stored.map((r) => r.path), 3600) : {}
+  return rows.map((r) => ({ ...r, url: isVideo(r) ? watch(videoId(r)) : data?.find((d) => d.path === r.path)?.signedUrl }))
 }
 
 export async function loadFiles(taskId) {
@@ -49,13 +74,50 @@ export async function uploadFiles(files, { taskId, commentId = null, authorId })
   return { rows: await withUrls(rows), error: null }
 }
 
-export const removeStored = (files) => (files.length ? supabase.storage.from(BUCKET).remove(files.map((f) => f.path)) : Promise.resolve({}))
+export async function removeStored(files) {
+  const paths = files.filter((f) => !isVideo(f)).map((f) => f.path)
+  if (paths.length) await supabase.storage.from(BUCKET).remove(paths)
+}
+
+export function VideoCard({ id, onRemove }) {
+  return (
+    <li className="relative w-48 overflow-hidden rounded-xl border border-white/10 bg-white/[0.04]">
+      <a href={watch(id)} target="_blank" rel="noreferrer" aria-label="Watch on YouTube" className="block">
+        <img src={thumb(id)} alt="YouTube video thumbnail" className="aspect-video w-full object-cover" />
+        <span className="block px-3 py-2 text-xs font-semibold text-snow/70">Watch on YouTube</span>
+      </a>
+      {onRemove && <button type="button" onClick={onRemove} aria-label="Remove video" className="absolute right-1.5 top-1.5 rounded-full bg-black/70 p-1.5 text-white hover:text-pink"><Icon name="trash" className="h-4 w-4" /></button>}
+    </li>
+  )
+}
+
+// Not a <form>, so it can sit inside the New task form.
+export function VideoInput({ onAdd }) {
+  const [link, setLink] = useState('')
+  const [bad, setBad] = useState(false)
+  function add() {
+    if (!link.trim()) return
+    const id = youtubeId(link.trim())
+    if (!id) { setBad(true); return }
+    setLink(''); setBad(false); onAdd(id)
+  }
+  return (
+    <div>
+      <div className="flex gap-2">
+        <input value={link} onChange={(e) => { setLink(e.target.value); setBad(false) }} onPaste={(e) => { const id = youtubeId(e.clipboardData.getData('text').trim()); if (id) { e.preventDefault(); setLink(''); setBad(false); onAdd(id) } }}
+          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add() } }} placeholder="Paste a YouTube link" aria-label="YouTube link" className={`${field} py-2.5 text-sm font-normal normal-case tracking-normal`} />
+        <button type="button" onClick={add} className="shrink-0 rounded-full border border-white/15 px-5 text-sm font-semibold hover:bg-white/10">Add</button>
+      </div>
+      {bad && <p className="mt-1.5 text-xs text-pink">That does not look like a YouTube video link.</p>}
+    </div>
+  )
+}
 
 export function FileList({ files, onRemove }) {
   if (!files.length) return null
   return (
     <ul className="mt-3 flex flex-wrap gap-2">
-      {files.map((f) => (
+      {files.map((f) => (isVideo(f) ? <VideoCard key={f.id} id={videoId(f)} onRemove={onRemove && (() => onRemove(f))} /> : (
         <li key={f.id} className="flex max-w-full items-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] p-2 text-sm">
           <a href={f.url} target="_blank" rel="noreferrer" className="flex min-w-0 items-center gap-3 hover:text-pink">
             {f.mime?.startsWith('image/') && f.url
@@ -65,7 +127,7 @@ export function FileList({ files, onRemove }) {
           </a>
           {onRemove && <button type="button" onClick={() => onRemove(f)} aria-label={`Delete ${f.name}`} className="shrink-0 p-1 text-snow/35 hover:text-pink"><Icon name="trash" className="h-4 w-4" /></button>}
         </li>
-      ))}
+      )))}
     </ul>
   )
 }

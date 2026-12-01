@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
 import { supabase } from '../lib/supabase'
+import { checkFiles, uploadFiles, addVideos, FileButton, VideoInput, VideoCard } from './attachments'
 import {
   field, label, btnWhite, btnGhost, card, STATUSES, PRIORITY,
   fmtDate, isOverdue, todayStr, Icon, Modal, Ring, Bar, Avatar, ErrorNote, PageHeader,
@@ -125,8 +126,16 @@ function ProjectModal({ project, cats, onClose, onSaved, onDeleted }) {
 function NewTaskModal({ defaults = {}, projects, team, me, onClose, onSaved }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [files, setFiles] = useState([])
+  const [videos, setVideos] = useState([])
+  function pick(list) {
+    const bad = checkFiles(list)
+    setError(bad)
+    if (!bad) setFiles((x) => [...x, ...list])
+  }
   async function submit(e) {
     e.preventDefault()
+    if (busy) return
     const f = new FormData(e.currentTarget)
     const status = String(f.get('status'))
     const who = team.find((m) => m.user_id === f.get('assignee_id'))
@@ -144,15 +153,41 @@ function NewTaskModal({ defaults = {}, projects, team, me, onClose, onSaved }) {
     }
     setBusy(true); setError('')
     const { data, error } = await supabase.from('tasks').insert(row).select().single()
+    if (error) { setBusy(false); setError(error.message); return }
+    // The task exists now, so an attachment failure must not leave the form open (it would create a duplicate).
+    const opts = { taskId: data.id, authorId: me.id }
+    const v = await addVideos(videos, opts)
+    const u = await uploadFiles(files, opts)
+    const failed = v.error || u.error
+    if (failed) window.alert(`The task was created, but some attachments were not saved: ${failed.message}. Open the task to add them again.`)
     setBusy(false)
-    if (error) setError(error.message); else onSaved(data)
+    onSaved(data)
   }
   const sel = `${field} mt-2 normal-case tracking-normal`
   return (
     <Modal title="New task" onClose={onClose} wide>
       <form onSubmit={submit} className="grid gap-4">
         <label className={label}>Title<input name="title" required maxLength={300} autoFocus className={sel} /></label>
-        <label className={label}>Description<textarea name="description" rows={3} maxLength={5000} className={`${sel} resize-none`} /></label>
+        <label className={label}>Description<textarea name="description" rows={10} maxLength={5000} className={`${sel} resize-y`} /></label>
+        <div>
+          <p className={label}>YouTube links</p>
+          <div className="mt-2"><VideoInput onAdd={(id) => setVideos((x) => (x.includes(id) ? x : [...x, id]))} /></div>
+          {videos.length > 0 && <ul className="mt-3 flex flex-wrap gap-2">{videos.map((id) => <VideoCard key={id} id={id} onRemove={() => setVideos((x) => x.filter((v) => v !== id))} />)}</ul>}
+        </div>
+        <div>
+          <p className={label}>Instruction files</p>
+          {files.length > 0 && (
+            <ul className="mt-2 flex flex-wrap gap-2">
+              {files.map((file, i) => (
+                <li key={`${file.name}-${i}`} className="flex max-w-full items-center gap-2 rounded-full bg-white/10 py-1 pl-3 pr-2 text-xs">
+                  <span className="max-w-48 truncate">{file.name}</span>
+                  <button type="button" onClick={() => setFiles((x) => x.filter((_, n) => n !== i))} aria-label={`Remove ${file.name}`} className="text-snow/50 hover:text-pink"><Icon name="x" className="h-3.5 w-3.5" /></button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="mt-2 flex flex-wrap items-center gap-3"><FileButton label="Add files or images" onPick={pick} disabled={busy} /><span className="text-xs text-snow/45">PDF, Excel, CSV or images, 10 MB each</span></div>
+        </div>
         <div className="grid gap-4 sm:grid-cols-3">
           <label className={label}>Status
             <select name="status" defaultValue={defaults.status || 'open'} className={sel}>{STATUSES.map(([k, l]) => <option key={k} value={k} className="bg-ink">{l}</option>)}</select>

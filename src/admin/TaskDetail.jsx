@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { motion } from 'framer-motion'
 import { supabase } from '../lib/supabase'
 import { TimerButton } from './timer'
-import { checkFiles, loadFiles, uploadFiles, removeStored, FileList, FileButton } from './attachments'
+import { checkFiles, loadFiles, uploadFiles, removeStored, addVideos, FileList, FileButton, VideoInput } from './attachments'
 import { fmtMin } from './time'
 import { field, STATUSES, statusDot, Bar, Icon, Avatar, ErrorNote, fmtDate, fmtDateTime, isOverdue } from './ui'
 
@@ -103,13 +103,19 @@ export default function TaskDetail({ task, projects, team, me, isSuper, onClose,
     if (bad) return
     setBusy('task'); await upload(list, null); setBusy('')
   }
+  async function attachVideo(id) {
+    if (files.some((f) => f.path === `youtube/${t.id}/${id}`)) return
+    const { rows, error } = await addVideos([id], { taskId: t.id, authorId: me.id })
+    setFiles((f) => [...f, ...rows])
+    setError(error ? fileMessage(error.message) : '')
+  }
   function pickForComment(list) {
     const bad = checkFiles(list)
     setError(bad)
     if (!bad) setPending((p) => [...p, ...list])
   }
   async function removeFile(f) {
-    if (!window.confirm(`Delete "${f.name}"?`)) return
+    if (!window.confirm(f.mime === 'video/youtube' ? 'Remove this video?' : `Delete "${f.name}"?`)) return
     const { error } = await supabase.from('task_files').delete().eq('id', f.id)
     if (error) { setError(fileMessage(error.message)); return }
     await removeStored([f])
@@ -193,7 +199,7 @@ export default function TaskDetail({ task, projects, team, me, isSuper, onClose,
               className="w-full rounded-xl border border-transparent bg-transparent px-2 py-1 text-2xl font-bold md:text-3xl tracking-[-0.03em] outline-none hover:border-white/10 focus:border-white/30" />
 
             <label className={`${lbl} mt-6`}>Description
-              <textarea defaultValue={t.description || ''} rows={5} maxLength={5000} placeholder="Add more detail about this task"
+              <textarea defaultValue={t.description || ''} rows={12} maxLength={5000} placeholder="Add more detail about this task"
                 onBlur={(e) => { const v = e.target.value.trim(); if (v !== (t.description || '')) save({ description: v || null }) }}
                 className={`${field} mt-2 resize-y text-base normal-case tracking-normal`} />
             </label>
@@ -203,9 +209,14 @@ export default function TaskDetail({ task, projects, team, me, isSuper, onClose,
             {/* Task attachments */}
             <section className="mt-8">
               <h2 className="text-lg font-semibold tracking-[-0.02em]">Attachments {files.some((f) => !f.comment_id) ? <span className="text-snow/45">{files.filter((f) => !f.comment_id).length}</span> : null}</h2>
-              <p className="mt-1 text-sm text-snow/50">{filesError || 'Instructions for this task: images, PDF, Excel or CSV, up to 10 MB each.'}</p>
+              <p className="mt-1 text-sm text-snow/50">{filesError || 'Instructions for this task: YouTube links, images, PDF, Excel or CSV (10 MB per file).'}</p>
               <FileList files={files.filter((f) => !f.comment_id)} onRemove={removeFile} />
-              {!filesError && <div className="mt-3"><FileButton label={busy === 'task' ? 'Uploading...' : 'Attach files'} onPick={attachToTask} disabled={!!busy} /></div>}
+              {!filesError && (
+                <div className="mt-3 grid justify-items-start gap-3">
+                  <div className="w-full"><VideoInput onAdd={attachVideo} /></div>
+                  <FileButton label={busy === 'task' ? 'Uploading...' : 'Attach files'} onPick={attachToTask} disabled={!!busy} />
+                </div>
+              )}
             </section>
 
             {/* Checklist */}

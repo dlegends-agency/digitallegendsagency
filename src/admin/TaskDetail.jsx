@@ -3,6 +3,7 @@ import { motion } from 'framer-motion'
 import { supabase } from '../lib/supabase'
 import { TimerButton } from './timer'
 import { checkFiles, loadFiles, uploadFiles, removeStored, addVideos, FileList, FileButton, VideoInput } from './attachments'
+import { assigneeIds, isAssigned, peopleOf, assigneeColumns, AssigneePicker } from './assignees'
 import { fmtMin } from './time'
 import { field, STATUSES, statusDot, Bar, Icon, Avatar, ErrorNote, fmtDate, fmtDateTime, isOverdue } from './ui'
 
@@ -79,9 +80,10 @@ export default function TaskDetail({ task, projects, team, me, isSuper, onClose,
     if (error) { setT(prev); setError(error.message); return }
     setT(data); onChange(data)
   }
-  function assign(id) {
-    const m = team.find((x) => x.user_id === id)
-    save({ assignee_id: m ? m.user_id : null, assignee_email: m ? m.email : null })
+  function assign(ids) {
+    const hasColumn = 'assignee_ids' in t
+    if (!hasColumn && ids.length > 1) { setError('To assign several people, run supabase/add-multiple-assignees.sql in the Supabase SQL Editor, then refresh.'); return }
+    save(assigneeColumns(ids, team, hasColumn))
   }
   async function remove() {
     if (!window.confirm('Delete this task, its checklist, comments and files?')) return
@@ -294,16 +296,9 @@ export default function TaskDetail({ task, projects, team, me, isSuper, onClose,
                 <select value={t.status} onChange={(e) => save({ status: e.target.value })} className={`${ctl} pl-9`}>{STATUSES.map(([k, l]) => <option key={k} value={k} className="bg-ink">{l}</option>)}</select>
               </div>
             </Prop>
-            <Prop name="Assignee">
-              <div className="mt-2 flex items-center gap-3">
-                <Avatar person={team.find((m) => m.user_id === t.assignee_id) || (t.assignee_email ? { email: t.assignee_email } : null)} size="h-10 w-10" text="text-sm" />
-                <select value={t.assignee_id || ''} onChange={(e) => assign(e.target.value)} aria-label="Assignee" className={`${field} py-2.5 text-sm`}>
-                  <option value="" className="bg-ink">Unassigned</option>
-                  {team.map((m) => <option key={m.user_id} value={m.user_id} className="bg-ink">{m.full_name || m.email}{m.user_id === me.id ? ' (you)' : ''}</option>)}
-                  {t.assignee_id && !team.some((m) => m.user_id === t.assignee_id) && <option value={t.assignee_id} className="bg-ink">{t.assignee_email}</option>}
-                </select>
-              </div>
-              {t.assignee_id !== me.id && <button onClick={() => assign(me.id)} className="mt-2 text-xs text-snow/55 underline decoration-white/20 underline-offset-4 hover:text-snow">Assign to me</button>}
+            <Prop name="Assignees">
+              <AssigneePicker value={assigneeIds(t)} people={peopleOf(t, team)} team={team} me={me} onChange={assign} />
+              {!isAssigned(t, me.id) && <button onClick={() => assign([...assigneeIds(t), me.id])} className="mt-2 text-xs text-snow/55 underline decoration-white/20 underline-offset-4 hover:text-snow">Assign to me</button>}
             </Prop>
             <Prop name="Time tracking">
               <div className="mt-2"><TimerButton task={t} full /></div>

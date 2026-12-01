@@ -6,6 +6,7 @@ import {
   field, label, btnWhite, btnGhost, card, STATUSES, PRIORITY,
   fmtDate, isOverdue, todayStr, Icon, Modal, Ring, Bar, Avatar, ErrorNote, PageHeader,
 } from './ui'
+import { assigneeIds, isAssigned, peopleOf, assigneeColumns, assigneeNames, AssigneeStack, AssigneePicker } from './assignees'
 import { useCategories, useTeam, COLORS, COLOR_NAMES } from './data'
 import TaskDetail from './TaskDetail'
 import { TimerButton } from './timer'
@@ -128,6 +129,7 @@ function NewTaskModal({ defaults = {}, projects, team, me, onClose, onSaved }) {
   const [error, setError] = useState('')
   const [files, setFiles] = useState([])
   const [videos, setVideos] = useState([])
+  const [assignees, setAssignees] = useState([])
   function pick(list) {
     const bad = checkFiles(list)
     setError(bad)
@@ -138,7 +140,6 @@ function NewTaskModal({ defaults = {}, projects, team, me, onClose, onSaved }) {
     if (busy) return
     const f = new FormData(e.currentTarget)
     const status = String(f.get('status'))
-    const who = team.find((m) => m.user_id === f.get('assignee_id'))
     const row = {
       title: String(f.get('title')).trim(),
       description: String(f.get('description')).trim() || null,
@@ -146,8 +147,7 @@ function NewTaskModal({ defaults = {}, projects, team, me, onClose, onSaved }) {
       priority: String(f.get('priority')),
       due_date: f.get('due_date') || null,
       project_id: f.get('project_id') || null,
-      assignee_id: who ? who.user_id : null,
-      assignee_email: who ? who.email : null,
+      ...assigneeColumns(assignees, team, assignees.length > 1), // one person fits in assignee_id alone
       tags: String(f.get('tags')).split(',').map((t) => t.trim()).filter(Boolean).slice(0, 10),
       completed_at: status === 'done' ? new Date().toISOString() : null,
     }
@@ -197,13 +197,11 @@ function NewTaskModal({ defaults = {}, projects, team, me, onClose, onSaved }) {
           </label>
           <label className={label}>Due date<input name="due_date" type="date" className={sel} /></label>
         </div>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <label className={label}>Assign to
-            <select name="assignee_id" defaultValue="" className={sel}>
-              <option value="" className="bg-ink">Unassigned</option>
-              {team.map((m) => <option key={m.user_id} value={m.user_id} className="bg-ink">{m.full_name || m.email}{m.user_id === me.id ? ' (you)' : ''}</option>)}
-            </select>
-          </label>
+        <div>
+          <p className={label}>Assign to <span className="font-normal normal-case tracking-normal">(pick one or more)</span></p>
+          <AssigneePicker value={assignees} team={team} me={me} onChange={setAssignees} />
+        </div>
+        <div>
           <label className={label}>Project
             <select name="project_id" defaultValue={defaults.project_id || ''} className={sel}>
               <option value="" className="bg-ink">No project (quick task)</option>
@@ -267,8 +265,8 @@ function TaskCard({ t, who, counts, onOpen, onLift, onDrag, onDrop, onMove, onAr
         <span className="ml-auto"><TimerButton task={t} /></span>
       </div>
       <div className="mt-3 flex min-w-0 items-center gap-2 border-t border-white/10 pt-3 text-xs">
-        <Avatar person={who} />
-        <span className="min-w-0 truncate text-snow/50">Assigned to <span className={who ? 'font-semibold text-snow/85' : 'text-snow/45'}>{who ? (who.full_name || who.email) : 'nobody yet'}</span></span>
+        <AssigneeStack people={who} />
+        <span className="min-w-0 truncate text-snow/50">Assigned to <span className={who.length ? 'font-semibold text-snow/85' : 'text-snow/45'}>{who.length ? assigneeNames(who) : 'nobody yet'}</span></span>
       </div>
       {(t.status === 'done' || t.archived_at) && (
         <button onClick={(e) => { e.stopPropagation(); onArchive(t, !t.archived_at) }} onPointerDown={(e) => e.stopPropagation()}
@@ -341,7 +339,7 @@ function TaskList({ tasks, whoOf, counts, onMove, onOpen, onArchive }) {
             <span className={`rounded-full px-2.5 py-1 text-xs font-semibold capitalize ${PRIORITY[t.priority]}`}>{t.priority}</span>
             {t.due_date && <span className={`text-xs ${isOverdue(t) ? 'text-pink' : 'text-snow/55'}`}>Due {fmtDate(t.due_date)}</span>}
             <TimerButton task={t} />
-            <span className="flex min-w-0 items-center gap-2 text-xs text-snow/60"><Avatar person={whoOf(t)} /><span className="max-w-32 truncate">{whoOf(t) ? (whoOf(t).full_name || whoOf(t).email) : 'Unassigned'}</span></span>
+            <span className="flex min-w-0 items-center gap-2 text-xs text-snow/60"><AssigneeStack people={whoOf(t)} /><span className="max-w-32 truncate">{whoOf(t).length ? assigneeNames(whoOf(t)) : 'Unassigned'}</span></span>
             {(t.status === 'done' || t.archived_at) && <button onClick={() => onArchive(t, !t.archived_at)} className="rounded-lg border border-white/12 bg-white/[0.04] px-3 py-1.5 text-sm font-semibold text-snow/75 hover:bg-white/10 hover:text-snow">{t.archived_at ? 'Restore' : 'Archive'}</button>}
             <select value={t.status} onChange={(e) => onMove(t.id, e.target.value)} aria-label="Status" className="rounded-lg border border-white/12 bg-white/[0.04] px-2 py-1.5 text-sm">
               {STATUSES.map(([k, l]) => <option key={k} value={k} className="bg-ink">{l}</option>)}
@@ -367,7 +365,7 @@ export function ProjectDetail({ id, navigate, me, isSuper }) {
   const [openTask, setOpenTask] = useState(null)
   const [editing, setEditing] = useState(false)
   const cats = useCategories()
-  const { team, find } = useTeam()
+  const { team } = useTeam()
 
   useEffect(() => {
     setProject(undefined)
@@ -422,7 +420,7 @@ export function ProjectDetail({ id, navigate, me, isSuper }) {
   // The filter numbers count work still to do: open, in progress and blocked, never archived.
   const active = tasks.filter((t) => !t.archived_at && t.status !== 'done')
   const archivedCount = tasks.filter((t) => t.archived_at).length
-  const shown = tasks.filter((t) => (showArchived ? !!t.archived_at : !t.archived_at)).filter((t) => who === 'all' || (who === 'none' ? !t.assignee_id : t.assignee_id === who))
+  const shown = tasks.filter((t) => (showArchived ? !!t.archived_at : !t.archived_at)).filter((t) => who === 'all' || (who === 'none' ? !assigneeIds(t).length : isAssigned(t, who)))
 
   if (project === undefined) return <p className="text-snow/55">Loading...</p>
   if (!project) return <div><ErrorNote error={error} /><p className="text-snow/70">Project not found.</p><button onClick={() => navigate('#/projects')} className={`${btnGhost} mt-4`}>Back to projects</button></div>
@@ -473,7 +471,7 @@ export function ProjectDetail({ id, navigate, me, isSuper }) {
         </div>
         <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
           <div className="glass flex max-w-full overflow-x-auto rounded-full p-1 text-sm font-semibold [scrollbar-width:none]" role="group" aria-label="Filter tasks by assignee">
-            {[[me.id, 'Assigned to me', active.filter((t) => t.assignee_id === me.id).length], ['all', 'Everyone', active.length], ['none', 'Unassigned', active.filter((t) => !t.assignee_id).length]].map(([v, l, n]) => (
+            {[[me.id, 'Assigned to me', active.filter((t) => isAssigned(t, me.id)).length], ['all', 'Everyone', active.length], ['none', 'Unassigned', active.filter((t) => !assigneeIds(t).length).length]].map(([v, l, n]) => (
               <button key={v} onClick={() => setWho(v)} aria-pressed={who === v} className={`flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full px-3 py-1.5 sm:px-4 ${who === v ? 'bg-snow text-ink' : 'text-snow/65 hover:text-snow'}`}>{l}<span className={`text-xs ${who === v ? 'text-ink/55' : 'text-snow/40'}`}>{n}</span></button>
             ))}
           </div>
@@ -498,8 +496,8 @@ export function ProjectDetail({ id, navigate, me, isSuper }) {
         </div>
       )}
       {view === 'board'
-        ? <Board tasks={shown} whoOf={find} counts={counts} onMove={move} onArchive={archive} onOpen={setOpenTask} onAdd={(status) => setNewTask({ project_id: id, status })} />
-        : <TaskList tasks={shown} whoOf={find} counts={counts} onMove={move} onArchive={archive} onOpen={setOpenTask} />}
+        ? <Board tasks={shown} whoOf={(t) => peopleOf(t, team)} counts={counts} onMove={move} onArchive={archive} onOpen={setOpenTask} onAdd={(status) => setNewTask({ project_id: id, status })} />
+        : <TaskList tasks={shown} whoOf={(t) => peopleOf(t, team)} counts={counts} onMove={move} onArchive={archive} onOpen={setOpenTask} />}
 
       {newTask && <NewTaskModal defaults={newTask} projects={projects} team={team} me={me} onClose={() => setNewTask(null)}
         onSaved={(t) => { if (t.project_id === id) setTasks((ts) => [...ts, t]); setNewTask(null) }} />}
@@ -537,7 +535,7 @@ export function Projects({ navigate, openNew, me, isSuper }) {
   const catNames = useMemo(() => ['All', ...new Set((projects || []).map((p) => p.category).filter(Boolean))], [projects])
   const shown = (projects || []).filter((p) => cat === 'All' || p.category === cat)
   const allQuick = tasks.filter((t) => !t.project_id)
-  const quick = quickAll ? allQuick : allQuick.filter((t) => t.assignee_id === me.id)
+  const quick = quickAll ? allQuick : allQuick.filter((t) => isAssigned(t, me.id))
   const openCount = tasks.filter((t) => t.status !== 'done').length
 
   async function toggleQuick(t) {

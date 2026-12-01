@@ -698,3 +698,7 @@ create policy "admins add task uploads" on storage.objects
 drop policy if exists "admins delete task uploads" on storage.objects;
 create policy "admins delete task uploads" on storage.objects
   for delete to authenticated using (bucket_id = 'task-files' and public.is_admin());
+
+-- More than one person per task. assignee_id / assignee_email keep holding the first one. Safe to run more than once.
+alter table public.tasks add column if not exists assignee_ids uuid[] not null default '{}';
+update public.tasks set assignee_ids = array[assignee_id] where assignee_id is not null and assignee_ids = '{}';

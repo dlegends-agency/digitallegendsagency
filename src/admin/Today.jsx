@@ -5,6 +5,7 @@ import QuickLog from './QuickLog'
 import { TimerButton, useTimer, useElapsed, fmtClock } from './timer'
 import { card, fmtDate, isOverdue, todayStr, dayKey, Bar, Avatar, ErrorNote, Icon, PRIORITY } from './ui'
 import { useCategories, COLORS } from './data'
+import { isAssigned } from './assignees'
 import { fetchEntries, byDay, today, addDays, mondayOf, parse, fmtMin } from './time'
 
 const lbl = 'text-xs font-semibold uppercase tracking-[0.16em] text-snow/45'
@@ -283,14 +284,14 @@ export default function Today({ user, navigate, isSuper }) {
     const sum = (arr, a, b) => arr.slice(a, b).reduce((x, y) => x + y, 0)
 
     const open = data.tasks.filter((t) => t.status !== 'done')
-    const mine = open.filter((t) => t.assignee_id === user.id)
+    const mine = open.filter((t) => isAssigned(t, user.id))
     const td = todayStr()
     const overdueList = mine.filter(isOverdue).sort((a, b) => a.due_date.localeCompare(b.due_date))
     const dueTodayList = mine.filter((t) => t.due_date === td)
     const inProgressList = mine.filter((t) => t.status === 'in_progress' && !isOverdue(t) && t.due_date !== td)
     const nextWeek = addDays(td, 7)
     const upcomingList = open.filter((t) => t.due_date && t.due_date > td && t.due_date <= nextWeek)
-    const doneMine = data.tasks.filter((t) => t.status === 'done' && t.assignee_id === user.id && t.completed_at)
+    const doneMine = data.tasks.filter((t) => t.status === 'done' && isAssigned(t, user.id) && t.completed_at)
     const donePer = Object.fromEntries(days.map((d) => [d, 0]))
     doneMine.forEach((t) => { const k = dayKey(t.completed_at); if (k in donePer) donePer[k]++ })
     const done = days.map((d) => donePer[d])

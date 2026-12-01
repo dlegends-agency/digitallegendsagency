@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { card, Icon, ErrorNote, PageHeader } from './ui'
 import { useCategories, COLORS } from './data'
+import { isAssigned } from './assignees'
 import { fetchEntries, byDay, streak, today, parse, ymd, addDays, mondayOf, daysBetween, fmtMin, needsSetup, setupMessage } from './time'
 
 const lbl = 'text-xs font-semibold uppercase tracking-[0.16em] text-snow/45'
@@ -37,7 +38,7 @@ export default function Insights({ me }) {
 
   useEffect(() => {
     fetchEntries(addDays(today(), -800)).then(({ data, error }) => { if (error) setError(needsSetup(error.message) ? setupMessage : error.message); else setEntries(data) })
-    supabase.from('tasks').select('id,completed_at').eq('status', 'done').eq('assignee_id', me.id).then(({ data }) => setDone((data || []).filter((t) => t.completed_at).map((t) => ymd(new Date(t.completed_at)))))
+    supabase.from('tasks').select('*').eq('status', 'done').then(({ data }) => setDone((data || []).filter((t) => t.completed_at && isAssigned(t, me.id)).map((t) => ymd(new Date(t.completed_at)))))
   }, [me.id])
 
   const colorClass = (name) => COLORS[cats.categories.find((c) => c.name === name)?.color] || 'bg-snow/50'

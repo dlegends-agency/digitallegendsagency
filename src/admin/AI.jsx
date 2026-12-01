@@ -113,7 +113,7 @@ export default function AI({ me }) {
           <button disabled={busy || !input.trim()} className="pill-white rounded-full px-5 py-2 text-sm font-semibold disabled:opacity-50">Ask</button>
         </div>
       </form>
-      <p className="mt-2 text-xs text-snow/40">Your question and workspace tasks are sent to OpenRouter and the AI model provider to get an answer. Answers can be wrong, so check them.</p>
+      <p className="mt-2 text-xs text-snow/40">Your question and workspace tasks are sent to an external AI service to get an answer. Answers can be wrong, so check them.</p>
 
       {!messages.length && (
         <div className="mt-6 grid gap-3 sm:grid-cols-2">

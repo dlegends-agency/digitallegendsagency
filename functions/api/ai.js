@@ -1,11 +1,14 @@
-// AI assistant for the admin, using OpenRouter. The key stays here on the server (set OPENROUTER_API_KEY in Cloudflare).
-// Optional: OPENROUTER_MODEL picks another model.
+// AI assistant for the admin. Settings live in Cloudflare (the key never reaches the browser):
+//   AI_API_KEY       secret, required
+//   AI_BASE_URL      any OpenAI-compatible API, default OpenRouter
+//   ASSISTANT_MODEL  default openrouter/free
+//   AI_ALLOW_DATA_COLLECTION  "true" lets OpenRouter use providers that may keep or train on the data
 // Everything is read with the signed-in person's own Supabase token, so row-level security still applies.
 import { createClient } from '@supabase/supabase-js'
 import { SUPABASE_URL, SUPABASE_KEY } from '../_shared.js'
 
-const MODEL = 'anthropic/claude-opus-5.5'
-const API = 'https://openrouter.ai/api/v1/chat/completions'
+const MODEL = 'openrouter/free'
+const BASE_URL = 'https://openrouter.ai/api/v1'
 const MAX_TASKS = 300
 const MAX_DOC_CHARS = 40000
 
@@ -123,7 +126,7 @@ export async function onRequestPost({ request, env }) {
   const { data: admin } = await db.from('admins').select('user_id').eq('user_id', auth.user.id).maybeSingle()
   if (!admin) return json({ error: 'Only admins can use the assistant.' }, 403)
 
-  if (!env.OPENROUTER_API_KEY) return json({ error: 'The assistant is not set up yet. Add OPENROUTER_API_KEY as a secret in Cloudflare Pages, then redeploy.' }, 503)
+  if (!env.AI_API_KEY) return json({ error: 'The assistant is not set up yet. Add AI_API_KEY as a secret in Cloudflare Pages, then redeploy.' }, 503)
 
   let body
   try { body = await request.json() } catch { return json({ error: 'Bad request.' }, 400) }
@@ -137,15 +140,16 @@ export async function onRequestPost({ request, env }) {
   try {
     const today = /^\d{4}-\d{2}-\d{2}$/.test(body.today) ? body.today : new Date().toISOString().slice(0, 10)
     const context = await workspace(db, body.includeDocs === true, today)
-    const res = await fetch(API, {
+    const base = (env.AI_BASE_URL || BASE_URL).replace(/\/+$/, '')
+    const openRouter = new URL(base).hostname === 'openrouter.ai'
+    const res = await fetch(`${base}/chat/completions`, {
       method: 'POST',
-      headers: { authorization: `Bearer ${env.OPENROUTER_API_KEY}`, 'content-type': 'application/json', 'x-title': 'DLA Admin' },
+      headers: { authorization: `Bearer ${env.AI_API_KEY}`, 'content-type': 'application/json', ...(openRouter ? { 'x-title': 'DLA Admin' } : {}) },
       body: JSON.stringify({
-        model: env.OPENROUTER_MODEL || MODEL,
-        max_tokens: 16000,
-        reasoning: { effort: 'medium' },
-        // Only use providers that do not keep or train on the data.
-        provider: { data_collection: 'deny' },
+        model: env.ASSISTANT_MODEL || MODEL,
+        max_tokens: 8000,
+        // Unless explicitly allowed, only use providers that do not keep or train on the data.
+        ...(openRouter && env.AI_ALLOW_DATA_COLLECTION !== 'true' ? { provider: { data_collection: 'deny' } } : {}),
         messages: [{ role: 'system', content: `${SYSTEM}\n\n${context}` }, ...messages],
         tools: [TOOL],
       }),
@@ -155,8 +159,9 @@ export async function onRequestPost({ request, env }) {
     if (!res.ok || !choice || choice.error) {
       const status = res.ok ? out?.error?.code || choice?.error?.code || 502 : res.status
       console.error('ai', status, out?.error?.message || choice?.error?.message)
-      if (status === 401) return json({ error: 'The OpenRouter key was rejected. Check OPENROUTER_API_KEY in Cloudflare.' }, 502)
-      if (status === 402) return json({ error: 'The OpenRouter account is out of credits.' }, 502)
+      if (status === 401) return json({ error: 'The API key was rejected. Check AI_API_KEY in Cloudflare.' }, 502)
+      if (status === 402) return json({ error: 'The AI account is out of credits.' }, 502)
+      if (status === 404) return json({ error: 'No provider is available for this model. Check ASSISTANT_MODEL. Free models often need AI_ALLOW_DATA_COLLECTION, which lets providers keep your data.' }, 502)
       if (status === 429) return json({ error: 'The assistant is busy. Try again in a minute.' }, 429)
       return json({ error: `The AI service returned an error (${status}).` }, 502)
     }

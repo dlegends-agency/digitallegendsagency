@@ -82,7 +82,7 @@ const nav = [
   { to: 'today', label: 'Today', icon: 'sun' },
   { to: 'projects', label: 'Projects', icon: 'folder' },
   { to: 'docs', label: 'Docs', icon: 'doc' },
-  { to: 'ai', label: 'AI', icon: 'spark' },
+  { to: 'ai', label: 'Donna', icon: 'spark' },
   { to: 'insights', label: 'Insights', icon: 'insights' },
   { to: 'log', label: 'Log', icon: 'clock' },
 ]

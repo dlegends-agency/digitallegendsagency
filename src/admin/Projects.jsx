@@ -7,6 +7,7 @@ import {
   fmtDate, isOverdue, todayStr, Icon, Modal, Ring, Bar, ErrorNote, PageHeader,
 } from './ui'
 import { assigneeIds, isAssigned, peopleOf, assigneeColumns, assigneeNames, AssigneeStack, AssigneePicker } from './assignees'
+import { MentionField } from './mentions'
 import { useCategories, useTeam, COLORS, COLOR_NAMES } from './data'
 import TaskDetail from './TaskDetail'
 import { TimerButton } from './timer'
@@ -168,7 +169,7 @@ function NewTaskModal({ defaults = {}, projects, team, me, onClose, onSaved }) {
     <Modal title="New task" onClose={onClose} wide>
       <form onSubmit={submit} className="grid gap-4">
         <label className={label}>Title<input name="title" required maxLength={300} autoFocus className={sel} /></label>
-        <label className={label}>Description<textarea name="description" rows={10} maxLength={5000} className={`${sel} resize-y`} /></label>
+        <label className={label}>Description<MentionField team={team} name="description" rows={10} maxLength={5000} placeholder="Type @ to tag a teammate" className={`${sel} resize-y`} /></label>
         <div>
           <p className={label}>YouTube links</p>
           <div className="mt-2"><VideoInput onAdd={(id) => setVideos((x) => (x.includes(id) ? x : [...x, id]))} /></div>
@@ -209,7 +210,7 @@ function NewTaskModal({ defaults = {}, projects, team, me, onClose, onSaved }) {
             </select>
           </label>
         </div>
-        <label className={label}>Tags<input name="tags" placeholder="design, content" className={sel} /></label>
+        <label className={label}>Tags<MentionField as="input" suffix=", " team={team} name="tags" placeholder="design, content, or @ to tag a teammate" autoComplete="off" className={sel} /></label>
         <ErrorNote error={error} />
         <div className="mt-2 flex justify-end"><button disabled={busy} className={btnWhite}>{busy ? 'Saving...' : 'Create task'}</button></div>
       </form>

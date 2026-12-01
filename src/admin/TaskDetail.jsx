@@ -5,6 +5,7 @@ import { TimerButton } from './timer'
 import { checkFiles, loadFiles, uploadFiles, removeStored, addVideos, FileList, FileButton, VideoInput } from './attachments'
 import { assigneeIds, isAssigned, peopleOf, assigneeColumns, AssigneePicker } from './assignees'
 import { fmtMin } from './time'
+import { MentionField, MentionText } from './mentions'
 import { field, STATUSES, statusDot, Bar, Icon, Avatar, ErrorNote, fmtDate, fmtDateTime, isOverdue } from './ui'
 
 const lbl = 'block text-xs font-semibold uppercase tracking-[0.16em] text-snow/45'
@@ -201,7 +202,7 @@ export default function TaskDetail({ task, projects, team, me, isSuper, onClose,
               className="w-full rounded-xl border border-transparent bg-transparent px-2 py-1 text-2xl font-bold md:text-3xl tracking-[-0.03em] outline-none hover:border-white/10 focus:border-white/30" />
 
             <label className={`${lbl} mt-6`}>Description
-              <textarea defaultValue={t.description || ''} rows={12} maxLength={5000} placeholder="Add more detail about this task"
+              <MentionField team={team} defaultValue={t.description || ''} rows={12} maxLength={5000} placeholder="Add more detail about this task. Type @ to tag a teammate."
                 onBlur={(e) => { const v = e.target.value.trim(); if (v !== (t.description || '')) save({ description: v || null }) }}
                 className={`${field} mt-2 resize-y text-base normal-case tracking-normal`} />
             </label>
@@ -256,7 +257,7 @@ export default function TaskDetail({ task, projects, team, me, isSuper, onClose,
                       <div className="min-w-0 flex-1">
                         <p className="flex flex-wrap items-baseline gap-x-2 text-sm"><span className="font-semibold">{p?.full_name || c.author_email || 'Unknown'}</span><span className="text-xs text-snow/45">{ago(c.created_at)}</span>
                           {(c.author_id === me.id || isSuper) && <button onClick={() => removeComment(c)} className="ml-auto text-xs text-snow/35 hover:text-pink">Delete</button>}</p>
-                        <p className="mt-1 whitespace-pre-wrap rounded-2xl rounded-tl-sm bg-white/[0.05] px-4 py-3 leading-relaxed text-snow/90">{c.body}</p>
+                        <p className="mt-1 whitespace-pre-wrap rounded-2xl rounded-tl-sm bg-white/[0.05] px-4 py-3 leading-relaxed text-snow/90"><MentionText text={c.body} team={team} /></p>
                         <FileList files={files.filter((f) => f.comment_id === c.id)} onRemove={c.author_id === me.id || isSuper ? removeFile : undefined} />
                       </div>
                     </li>
@@ -266,7 +267,7 @@ export default function TaskDetail({ task, projects, team, me, isSuper, onClose,
               <form onSubmit={addComment} className="mt-5 flex gap-3">
                 <Avatar person={{ email: me.email, full_name: me.user_metadata?.full_name }} size="h-9 w-9" text="text-sm" />
                 <div className="min-w-0 flex-1">
-                  <textarea name="body" rows={3} maxLength={5000} placeholder="Write a comment. Press Ctrl+Enter to send." aria-label="New comment"
+                  <MentionField team={team} name="body" rows={3} maxLength={5000} placeholder="Write a comment. @ tags a teammate, Ctrl+Enter sends." aria-label="New comment"
                     onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') e.currentTarget.form.requestSubmit() }}
                     className={`${field} resize-y text-sm`} />
                   {pending.length > 0 && (
@@ -318,7 +319,7 @@ export default function TaskDetail({ task, projects, team, me, isSuper, onClose,
               </select>
             </Prop>
             <Prop name="Tags">
-              <input defaultValue={(t.tags || []).join(', ')} placeholder="design, content" aria-label="Tags"
+              <MentionField as="input" suffix=", " team={team} autoComplete="off" defaultValue={(t.tags || []).join(', ')} placeholder="design, content, @name" aria-label="Tags"
                 onBlur={(e) => { const tags = e.target.value.split(',').map((x) => x.trim()).filter(Boolean).slice(0, 10); if (tags.join() !== (t.tags || []).join()) save({ tags }) }}
                 className={ctl} />
             </Prop>

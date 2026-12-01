@@ -1,10 +1,11 @@
-// AI assistant for the admin. The Anthropic key stays here on the server (set ANTHROPIC_API_KEY in Cloudflare).
+// AI assistant for the admin, using OpenRouter. The key stays here on the server (set OPENROUTER_API_KEY in Cloudflare).
+// Optional: OPENROUTER_MODEL picks another model.
 // Everything is read with the signed-in person's own Supabase token, so row-level security still applies.
-import Anthropic from '@anthropic-ai/sdk'
 import { createClient } from '@supabase/supabase-js'
 import { SUPABASE_URL, SUPABASE_KEY } from '../_shared.js'
 
-const MODEL = 'claude-opus-5-5'
+const MODEL = 'anthropic/claude-opus-5.5'
+const API = 'https://openrouter.ai/api/v1/chat/completions'
 const MAX_TASKS = 300
 const MAX_DOC_CHARS = 40000
 
@@ -17,31 +18,45 @@ When the person asks you to create or plan tasks, call propose_tasks. Nothing is
 You cannot edit or delete anything.`
 
 const TOOL = {
-  name: 'propose_tasks',
-  description: 'Suggest new tasks for the person to review. Each is created only if they approve it.',
-  strict: true,
-  input_schema: {
-    type: 'object',
-    additionalProperties: false,
-    required: ['tasks'],
-    properties: {
-      tasks: {
-        type: 'array',
-        items: {
-          type: 'object',
-          additionalProperties: false,
-          required: ['title', 'description', 'priority', 'due_date', 'project_id'],
-          properties: {
-            title: { type: 'string' },
-            description: { type: 'string' },
-            priority: { type: 'string', enum: ['low', 'medium', 'high'] },
-            due_date: { type: 'string', description: 'YYYY-MM-DD, or an empty string for none' },
-            project_id: { type: 'string', description: 'id of a project from the workspace data, or an empty string for none' },
+  type: 'function',
+  function: {
+    name: 'propose_tasks',
+    description: 'Suggest new tasks for the person to review. Each is created only if they approve it.',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['tasks'],
+      properties: {
+        tasks: {
+          type: 'array',
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['title', 'description', 'priority', 'due_date', 'project_id'],
+            properties: {
+              title: { type: 'string' },
+              description: { type: 'string' },
+              priority: { type: 'string', enum: ['low', 'medium', 'high'] },
+              due_date: { type: 'string', description: 'YYYY-MM-DD, or an empty string for none' },
+              project_id: { type: 'string', description: 'id of a project from the workspace data, or an empty string for none' },
+            },
           },
         },
       },
     },
   },
+}
+
+// Not every model sticks to the schema, so tool input is checked before it reaches the page.
+function readTasks(calls) {
+  const str = (v) => (typeof v === 'string' ? v : '')
+  return (calls || []).filter((c) => c.function?.name === TOOL.function.name).flatMap((c) => {
+    try {
+      const list = JSON.parse(c.function.arguments).tasks
+      return Array.isArray(list) ? list : []
+    } catch { return [] }
+  }).filter((t) => str(t?.title).trim()).slice(0, 20)
+    .map((t) => ({ title: str(t.title), description: str(t.description), priority: str(t.priority), due_date: str(t.due_date), project_id: str(t.project_id) }))
 }
 
 // Passwords and keys are never sent to the model.
@@ -108,7 +123,7 @@ export async function onRequestPost({ request, env }) {
   const { data: admin } = await db.from('admins').select('user_id').eq('user_id', auth.user.id).maybeSingle()
   if (!admin) return json({ error: 'Only admins can use the assistant.' }, 403)
 
-  if (!env.ANTHROPIC_API_KEY) return json({ error: 'The assistant is not set up yet. Add ANTHROPIC_API_KEY as a secret in Cloudflare Pages, then redeploy.' }, 503)
+  if (!env.OPENROUTER_API_KEY) return json({ error: 'The assistant is not set up yet. Add OPENROUTER_API_KEY as a secret in Cloudflare Pages, then redeploy.' }, 503)
 
   let body
   try { body = await request.json() } catch { return json({ error: 'Bad request.' }, 400) }
@@ -122,29 +137,38 @@ export async function onRequestPost({ request, env }) {
   try {
     const today = /^\d{4}-\d{2}-\d{2}$/.test(body.today) ? body.today : new Date().toISOString().slice(0, 10)
     const context = await workspace(db, body.includeDocs === true, today)
-    const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY })
-    const response = await client.beta.messages.create({
-      model: MODEL,
-      max_tokens: 16000,
-      output_config: { effort: 'medium' },
-      betas: ['server-side-fallback-2026-07-01'],
-      fallbacks: 'default',
-      system: [{ type: 'text', text: SYSTEM }, { type: 'text', text: context, cache_control: { type: 'ephemeral' } }],
-      tools: [TOOL],
-      messages,
+    const res = await fetch(API, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${env.OPENROUTER_API_KEY}`, 'content-type': 'application/json', 'x-title': 'DLA Admin' },
+      body: JSON.stringify({
+        model: env.OPENROUTER_MODEL || MODEL,
+        max_tokens: 16000,
+        reasoning: { effort: 'medium' },
+        // Only use providers that do not keep or train on the data.
+        provider: { data_collection: 'deny' },
+        messages: [{ role: 'system', content: `${SYSTEM}\n\n${context}` }, ...messages],
+        tools: [TOOL],
+      }),
     })
+    const out = await res.json().catch(() => null)
+    const choice = out?.choices?.[0]
+    if (!res.ok || !choice || choice.error) {
+      const status = res.ok ? out?.error?.code || choice?.error?.code || 502 : res.status
+      console.error('ai', status, out?.error?.message || choice?.error?.message)
+      if (status === 401) return json({ error: 'The OpenRouter key was rejected. Check OPENROUTER_API_KEY in Cloudflare.' }, 502)
+      if (status === 402) return json({ error: 'The OpenRouter account is out of credits.' }, 502)
+      if (status === 429) return json({ error: 'The assistant is busy. Try again in a minute.' }, 429)
+      return json({ error: `The AI service returned an error (${status}).` }, 502)
+    }
+    if (choice.finish_reason === 'content_filter' || choice.message?.refusal) return json({ error: 'The assistant could not help with that request.' }, 422)
 
-    if (response.stop_reason === 'refusal') return json({ error: 'The assistant could not help with that request.' }, 422)
-    const reply = response.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n').trim()
-    const cut = response.stop_reason === 'max_tokens'
+    const reply = (choice.message?.content || '').trim()
+    const cut = choice.finish_reason === 'length'
     // A cut-off tool call is incomplete, so no tasks are offered from it.
-    const tasks = cut ? [] : response.content.filter((b) => b.type === 'tool_use' && b.name === TOOL.name).flatMap((b) => b.input.tasks || []).slice(0, 20)
+    const tasks = cut ? [] : readTasks(choice.message?.tool_calls)
     return json({ reply: cut ? `${reply}\n\n_The answer was cut off. Try asking for less at once._` : reply, tasks })
   } catch (error) {
     console.error('ai', error)
-    if (error instanceof Anthropic.AuthenticationError) return json({ error: 'The Anthropic API key was rejected. Check ANTHROPIC_API_KEY in Cloudflare.' }, 502)
-    if (error instanceof Anthropic.RateLimitError) return json({ error: 'The assistant is busy. Try again in a minute.' }, 429)
-    if (error instanceof Anthropic.APIError) return json({ error: `The AI service returned an error (${error.status}).` }, 502)
-    return json({ error: 'The assistant could not read the workspace. Try again.' }, 500)
+    return json({ error: 'The assistant could not answer. Try again.' }, 500)
   }
 }

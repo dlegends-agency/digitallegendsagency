@@ -210,30 +210,43 @@ async function handle({ request, env }) {
 
     const base = (env.AI_BASE_URL || BASE_URL).replace(/\/+$/, '')
     const openRouter = new URL(base).hostname === 'openrouter.ai'
-    const res = await fetch(`${base}/chat/completions`, {
-      method: 'POST',
-      // Give up before Cloudflare does, so the person gets a readable message.
-      signal: AbortSignal.timeout(85000),
-      headers: { authorization: `Bearer ${env.AI_API_KEY}`, 'content-type': 'application/json', ...(openRouter ? { 'x-title': 'DLA Admin' } : {}) },
-      body: JSON.stringify({
+    const payload = JSON.stringify({
         model: env.ASSISTANT_MODEL || MODEL,
         max_tokens: 8000,
         // Unless explicitly allowed, only use providers that do not keep or train on the data.
         ...(openRouter && env.AI_ALLOW_DATA_COLLECTION !== 'true' ? { provider: { data_collection: 'deny' } } : {}),
         messages: [{ role: 'system', content: `${SYSTEM}\n\n${context}` }, ...messages],
         tools: [TOOL, MEMORY_TOOL],
-      }),
-    })
-    const out = await res.json().catch(() => null)
-    const choice = out?.choices?.[0]
-    if (!res.ok || !choice || choice.error) {
-      const status = res.ok ? out?.error?.code || choice?.error?.code || 502 : res.status
-      console.error('ai', status, out?.error?.message || choice?.error?.message)
+      })
+    // Give up before Cloudflare does, so the person gets a readable message. The limit covers all attempts.
+    const signal = AbortSignal.timeout(85000)
+    let res, out, choice, status
+    // Free and shared models often fail for a moment; a second or third try usually lands on a working one.
+    for (let attempt = 1; ; attempt++) {
+      res = await fetch(`${base}/chat/completions`, {
+        method: 'POST',
+        signal,
+        headers: { authorization: `Bearer ${env.AI_API_KEY}`, 'content-type': 'application/json', ...(openRouter ? { 'x-title': 'DLA Admin' } : {}) },
+        body: payload,
+      })
+      out = await res.json().catch(() => null)
+      choice = out?.choices?.[0]
+      status = res.ok && choice && !choice.error ? 200 : Number(res.ok ? out?.error?.code || choice?.error?.code || 502 : res.status)
+      if (![500, 502, 503].includes(status) || attempt === 3) break
+    }
+
+    if (status !== 200) {
+      const failure = out?.error || choice?.error || {}
+      const raw = failure.metadata?.raw
+      const detail = [failure.metadata?.provider_name, failure.message, typeof raw === 'string' ? raw : raw && JSON.stringify(raw)]
+        .filter(Boolean).join(': ').slice(0, 300)
+      console.error('ai', status, detail)
+      const said = detail ? ` The service said: ${detail}` : ''
       if (status === 401) return json({ error: 'The API key was rejected. Check AI_API_KEY in Cloudflare.' }, 424)
       if (status === 402) return json({ error: 'The AI account is out of credits.' }, 424)
-      if (status === 404) return json({ error: 'No provider is available for this model. Check ASSISTANT_MODEL. Free models often need AI_ALLOW_DATA_COLLECTION, which lets providers keep your data.' }, 424)
-      if (status === 429) return json({ error: 'The assistant is busy. Try again in a minute.' }, 429)
-      return json({ error: `The AI service returned an error (${status}).` }, 424)
+      if (status === 404) return json({ error: `No provider is available for this model. Check ASSISTANT_MODEL. Free models often need AI_ALLOW_DATA_COLLECTION, which lets providers keep your data.${said}` }, 424)
+      if (status === 429) return json({ error: `The assistant is busy or over its limit. Try again in a minute.${said}` }, 429)
+      return json({ error: `The AI model failed (error ${status}). Try again, or set a different ASSISTANT_MODEL.${said}` }, 424)
     }
     if (choice.finish_reason === 'content_filter' || choice.message?.refusal) return json({ error: 'The assistant could not help with that request.' }, 422)
 

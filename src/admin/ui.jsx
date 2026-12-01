@@ -27,6 +27,7 @@ export const dayKey = (iso) => toIso(new Date(iso))
 
 const paths = {
   sun: <><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></>,
+  bell: <path d="M6 17v-6a6 6 0 0112 0v6l2 2H4l2-2zM10 21h4" />,
   folder: <path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z" />,
   inbox: <><path d="M3 13l3-8h12l3 8v5a2 2 0 01-2 2H5a2 2 0 01-2-2v-5z" /><path d="M3 13h5l1 3h6l1-3h5" /></>,
   chart: <path d="M3 20h18M6 16v-5M11 16V6M16 16v-8M21 16v-3" />,

@@ -14,6 +14,7 @@ import Blog from './Blog'
 import Resources from './Resources'
 import Insights from './Insights'
 import { TimerProvider } from './timer'
+import { useNotifications, NotificationPanel } from './notifications'
 
 function useNoIndex() {
   useEffect(() => {
@@ -95,6 +96,9 @@ function Dashboard({ session, role }) {
   const [open, setOpen] = useState(false)
   const [newMenu, setNewMenu] = useState(false)
   const [newCount, setNewCount] = useState(0)
+  const notes = useNotifications(session.user.id)
+  const [showNotes, setShowNotes] = useState(false)
+  const closeNotes = useCallback(() => setShowNotes(false), [])
 
   const refreshBadge = useCallback(async () => {
     const { count } = await supabase.from('leads').select('id', { count: 'exact', head: true }).eq('status', 'new')
@@ -140,7 +144,13 @@ function Dashboard({ session, role }) {
     <div className="min-h-svh lg:pl-64">
       <div className="sticky top-0 z-40 flex items-center justify-between border-b border-white/10 bg-ink/90 px-4 py-3 backdrop-blur lg:hidden">
         <img src="/img/logo.webp" alt="Digital Legends Agency" className="h-8 w-auto" />
-        <button onClick={() => setOpen(!open)} aria-label="Menu" aria-expanded={open} className="grid h-10 w-10 place-items-center rounded-full glass"><Icon name={open ? 'x' : 'menu'} /></button>
+        <div className="flex gap-2">
+          <button onClick={() => setShowNotes(true)} aria-label={`Notifications, ${notes.unread} unread`} className="relative grid h-10 w-10 place-items-center rounded-full glass">
+            <Icon name="bell" />
+            {notes.unread > 0 && <span className="absolute -right-1 -top-1 rounded-full bg-pink px-1.5 text-[11px] font-bold text-white">{notes.unread}</span>}
+          </button>
+          <button onClick={() => setOpen(!open)} aria-label="Menu" aria-expanded={open} className="grid h-10 w-10 place-items-center rounded-full glass"><Icon name={open ? 'x' : 'menu'} /></button>
+        </div>
       </div>
 
       <aside className={`fixed inset-y-0 left-0 z-50 flex w-64 flex-col border-r border-white/10 bg-[#070819] p-4 overflow-x-hidden overflow-y-auto transition-transform lg:translate-x-0 ${open ? 'translate-x-0' : '-translate-x-full'}`}>
@@ -157,6 +167,10 @@ function Dashboard({ session, role }) {
         </div>
 
         <nav className="mt-5 grid gap-1" aria-label="Admin">
+          <button onClick={() => { setShowNotes(true); setOpen(false) }} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-[15px] font-medium text-snow/70 hover:bg-white/5 hover:text-snow">
+            <Icon name="bell" className="h-5 w-5" />Notifications
+            {notes.unread > 0 && <span className="ml-auto rounded-full bg-pink px-2 py-0.5 text-xs font-bold text-white">{notes.unread}</span>}
+          </button>
           {[...nav.filter((n) => n.to !== 'log' || isSuper), ...(isSuper ? [{ to: 'users', label: 'Users', icon: 'users' }] : [])].map((n) => <Item key={n.to} {...n} />)}
           <p className="mb-1 mt-6 px-3 text-[11px] font-semibold uppercase tracking-[0.2em] text-snow/35">Website</p>
           {siteNav.map((n) => <Item key={n.to} {...n} badge={n.to === 'enquiries' ? newCount : 0} />)}
@@ -181,6 +195,7 @@ function Dashboard({ session, role }) {
       {open && <button aria-label="Close menu" onClick={() => setOpen(false)} className="fixed inset-0 z-40 bg-black/60 lg:hidden" />}
 
       <main className="w-full px-4 py-8 md:px-10 md:py-10">{page}</main>
+      {showNotes && <NotificationPanel notes={notes} me={session.user} isSuper={isSuper} onClose={closeNotes} />}
     </div>
   )
 }

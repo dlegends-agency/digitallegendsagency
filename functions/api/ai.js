@@ -1,4 +1,5 @@
-// Donna, the AI assistant for the admin. Settings live in Cloudflare (the key never reaches the browser):
+// Donna, the AI assistant for the admin. Settings live in Cloudflare (keys never reach the browser).
+// Claude directly: set ANTHROPIC_API_KEY (see ../_claude.js). Otherwise an OpenAI-compatible service:
 //   AI_API_KEY       secret, required
 //   AI_BASE_URL      any OpenAI-compatible API, default OpenRouter
 //   ASSISTANT_MODEL  default openrouter/free
@@ -8,6 +9,7 @@ import { createClient } from '@supabase/supabase-js'
 import { SUPABASE_URL, SUPABASE_KEY } from '../_shared.js'
 import { meetingDoc, DriveError } from '../_drive.js'
 import { brainContext } from '../_brain.js'
+import { askClaude, ClaudeError } from '../_claude.js'
 
 const MODEL = 'openrouter/free'
 const BASE_URL = 'https://openrouter.ai/api/v1'
@@ -182,7 +184,7 @@ async function handle({ request, env }) {
   const { data: admin } = await db.from('admins').select('user_id').eq('user_id', auth.user.id).maybeSingle()
   if (!admin) return json({ error: 'Only admins can use the assistant.' }, 403)
 
-  if (!env.AI_API_KEY) return json({ error: 'The assistant is not set up yet. Add AI_API_KEY as a secret in Cloudflare Pages, then redeploy.' }, 503)
+  if (!env.ANTHROPIC_API_KEY && !env.AI_API_KEY) return json({ error: 'The assistant is not set up yet. Add ANTHROPIC_API_KEY as a secret in Cloudflare Pages, then redeploy.' }, 503)
 
   let body
   try { body = await request.json() } catch { return json({ error: 'Bad request.' }, 400) }
@@ -208,58 +210,67 @@ async function handle({ request, env }) {
     const brain = brainContext(stored.data || [], `${messages.filter((m) => m.role === 'user').slice(-3).map((m) => m.content).join('\n')}\n${meeting?.text || ''}`)
     context += brain.text
 
-    const base = (env.AI_BASE_URL || BASE_URL).replace(/\/+$/, '')
-    const openRouter = new URL(base).hostname === 'openrouter.ai'
-    const payload = JSON.stringify({
-        model: env.ASSISTANT_MODEL || MODEL,
-        max_tokens: 8000,
-        // Unless explicitly allowed, only use providers that do not keep or train on the data.
-        ...(openRouter && env.AI_ALLOW_DATA_COLLECTION !== 'true' ? { provider: { data_collection: 'deny' } } : {}),
-        messages: [{ role: 'system', content: `${SYSTEM}\n\n${context}` }, ...messages],
-        tools: [TOOL, MEMORY_TOOL],
-      })
-    // Give up before Cloudflare does, so the person gets a readable message. The limit covers all attempts.
-    const signal = AbortSignal.timeout(85000)
-    let res, out, choice, status
-    // Free and shared models often fail for a moment; a second or third try usually lands on a working one.
-    for (let attempt = 1; ; attempt++) {
-      res = await fetch(`${base}/chat/completions`, {
-        method: 'POST',
-        signal,
-        headers: { authorization: `Bearer ${env.AI_API_KEY}`, 'content-type': 'application/json', ...(openRouter ? { 'x-title': 'DLA Admin' } : {}) },
-        body: payload,
-      })
-      out = await res.json().catch(() => null)
-      choice = out?.choices?.[0]
-      status = res.ok && choice && !choice.error ? 200 : Number(res.ok ? out?.error?.code || choice?.error?.code || 502 : res.status)
-      if (![500, 502, 503].includes(status) || attempt === 3) break
-    }
+    const ask = env.ANTHROPIC_API_KEY
+      ? await askClaude(env, { system: SYSTEM, context, messages, tools: [TOOL, MEMORY_TOOL] })
+      : await askCompatible(env, context, messages)
+    if (ask instanceof Response) return ask
 
-    if (status !== 200) {
-      const failure = out?.error || choice?.error || {}
-      const raw = failure.metadata?.raw
-      const detail = [failure.metadata?.provider_name, failure.message, typeof raw === 'string' ? raw : raw && JSON.stringify(raw)]
-        .filter(Boolean).join(': ').slice(0, 300)
-      console.error('ai', status, detail)
-      const said = detail ? ` The service said: ${detail}` : ''
-      if (status === 401) return json({ error: 'The API key was rejected. Check AI_API_KEY in Cloudflare.' }, 424)
-      if (status === 402) return json({ error: 'The AI account is out of credits.' }, 424)
-      if (status === 404) return json({ error: `No provider is available for this model. Check ASSISTANT_MODEL. Free models often need AI_ALLOW_DATA_COLLECTION, which lets providers keep your data.${said}` }, 424)
-      if (status === 429) return json({ error: `The assistant is busy or over its limit. Try again in a minute.${said}` }, 429)
-      return json({ error: `The AI model failed (error ${status}). Try again, or set a different ASSISTANT_MODEL.${said}` }, 424)
-    }
-    if (choice.finish_reason === 'content_filter' || choice.message?.refusal) return json({ error: 'The assistant could not help with that request.' }, 422)
-
-    const reply = (choice.message?.content || '').trim()
-    const cut = choice.finish_reason === 'length'
-    // A cut-off tool call is incomplete, so no tasks are offered from it.
-    const tasks = cut ? [] : readTasks(choice.message?.tool_calls)
-    const memories = cut ? [] : readNotes(choice.message?.tool_calls)
+    const { reply, cut } = ask
+    // A cut-off tool call is incomplete, so nothing is offered from it.
+    const tasks = cut ? [] : readTasks(ask.calls)
+    const memories = cut ? [] : readNotes(ask.calls)
     return json({ reply: cut ? `${reply}\n\n_The answer was cut off. Try asking for less at once._` : reply, tasks, memories, recalled: brain.titles, meeting: meeting && { name: meeting.name, date: meeting.date, cut: meeting.cut } })
   } catch (error) {
     console.error('ai', error)
+    if (error instanceof ClaudeError) return json({ error: error.message }, error.status)
     if (error instanceof DriveError) return json({ error: error.message }, 424)
     if (error.name === 'TimeoutError') return json({ error: 'The AI model took too long to answer. Try again, or set a faster ASSISTANT_MODEL.' }, 424)
     return json({ error: 'The assistant could not answer. Try again.' }, 500)
   }
+}
+
+// Returns { reply, calls, cut }, or a ready error Response.
+async function askCompatible(env, context, messages) {
+  const base = (env.AI_BASE_URL || BASE_URL).replace(/\/+$/, '')
+  const openRouter = new URL(base).hostname === 'openrouter.ai'
+  const payload = JSON.stringify({
+      model: env.ASSISTANT_MODEL || MODEL,
+      max_tokens: 8000,
+      // Unless explicitly allowed, only use providers that do not keep or train on the data.
+      ...(openRouter && env.AI_ALLOW_DATA_COLLECTION !== 'true' ? { provider: { data_collection: 'deny' } } : {}),
+      messages: [{ role: 'system', content: `${SYSTEM}\n\n${context}` }, ...messages],
+      tools: [TOOL, MEMORY_TOOL],
+    })
+  // Give up before Cloudflare does, so the person gets a readable message. The limit covers all attempts.
+  const signal = AbortSignal.timeout(85000)
+  let res, out, choice, status
+  // Free and shared models often fail for a moment; a second or third try usually lands on a working one.
+  for (let attempt = 1; ; attempt++) {
+    res = await fetch(`${base}/chat/completions`, {
+      method: 'POST',
+      signal,
+      headers: { authorization: `Bearer ${env.AI_API_KEY}`, 'content-type': 'application/json', ...(openRouter ? { 'x-title': 'DLA Admin' } : {}) },
+      body: payload,
+    })
+    out = await res.json().catch(() => null)
+    choice = out?.choices?.[0]
+    status = res.ok && choice && !choice.error ? 200 : Number(res.ok ? out?.error?.code || choice?.error?.code || 502 : res.status)
+    if (![500, 502, 503].includes(status) || attempt === 3) break
+  }
+
+  if (status !== 200) {
+    const failure = out?.error || choice?.error || {}
+    const raw = failure.metadata?.raw
+    const detail = [failure.metadata?.provider_name, failure.message, typeof raw === 'string' ? raw : raw && JSON.stringify(raw)]
+      .filter(Boolean).join(': ').slice(0, 300)
+    console.error('ai', status, detail)
+    const said = detail ? ` The service said: ${detail}` : ''
+    if (status === 401) return json({ error: 'The API key was rejected. Check AI_API_KEY in Cloudflare.' }, 424)
+    if (status === 402) return json({ error: 'The AI account is out of credits.' }, 424)
+    if (status === 404) return json({ error: `No provider is available for this model. Check ASSISTANT_MODEL. Free models often need AI_ALLOW_DATA_COLLECTION, which lets providers keep your data.${said}` }, 424)
+    if (status === 429) return json({ error: `The assistant is busy or over its limit. Try again in a minute.${said}` }, 429)
+    return json({ error: `The AI model failed (error ${status}). Try again, or set a different ASSISTANT_MODEL.${said}` }, 424)
+  }
+  if (choice.finish_reason === 'content_filter' || choice.message?.refusal) return json({ error: 'The assistant could not help with that request.' }, 422)
+  return { reply: (choice.message?.content || '').trim(), calls: choice.message?.tool_calls, cut: choice.finish_reason === 'length' }
 }

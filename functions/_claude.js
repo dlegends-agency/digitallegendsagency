@@ -1,0 +1,49 @@
+// Donna talking to the Claude API directly. Used when ANTHROPIC_API_KEY is set in Cloudflare.
+// Optional: CLAUDE_MODEL, for example claude-sonnet-5-5 or claude-haiku-5-5.
+import Anthropic from '@anthropic-ai/sdk'
+
+const MODEL = 'claude-opus-5-5'
+// Models that can hand a declined request to another model on the server.
+const HAS_FALLBACK = /^claude-(opus-5-5|sonnet-5-5|opus-5$|fable-)/
+
+// A ClaudeError message is safe to show to the person.
+export class ClaudeError extends Error {
+  constructor(message, status = 424) {
+    super(message)
+    this.status = status
+  }
+}
+
+export async function askClaude(env, { system, context, messages, tools }) {
+  const model = env.CLAUDE_MODEL?.trim() || MODEL
+  const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY.trim() })
+  let response
+  try {
+    response = await client.beta.messages.create({
+      model,
+      max_tokens: 16000,
+      output_config: { effort: 'medium' },
+      ...(HAS_FALLBACK.test(model) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } : {}),
+      system: [{ type: 'text', text: system }, { type: 'text', text: context, cache_control: { type: 'ephemeral' } }],
+      tools: tools.map(({ function: f }) => ({ name: f.name, description: f.description, strict: true, input_schema: f.parameters })),
+      messages,
+    // Give up before Cloudflare does, retries included.
+    }, { signal: AbortSignal.timeout(85000) })
+  } catch (error) {
+    console.error('claude', error)
+    if (error instanceof Anthropic.AuthenticationError) throw new ClaudeError('The Claude API key was rejected. Check ANTHROPIC_API_KEY in Cloudflare.')
+    if (error instanceof Anthropic.PermissionDeniedError) throw new ClaudeError('This Claude API key is not allowed to do that. Check its workspace permissions.')
+    if (error instanceof Anthropic.NotFoundError) throw new ClaudeError(`Claude does not know the model "${model}". Check CLAUDE_MODEL.`)
+    if (error instanceof Anthropic.RateLimitError) throw new ClaudeError('Claude is rate limiting this key. Try again in a minute.', 429)
+    if (error instanceof Anthropic.APIUserAbortError || error instanceof Anthropic.APIConnectionTimeoutError) throw new ClaudeError('Claude took too long to answer. Try again, or set a faster CLAUDE_MODEL.')
+    if (error instanceof Anthropic.APIError) throw new ClaudeError(`Claude returned an error (${error.status}): ${String(error.error?.error?.message || error.message).slice(0, 300)}`)
+    throw error
+  }
+  if (response.stop_reason === 'refusal') throw new ClaudeError('Claude could not help with that request.', 422)
+  return {
+    reply: response.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n').trim(),
+    // Same shape as the other provider, so tool input is checked by the same code.
+    calls: response.content.filter((b) => b.type === 'tool_use').map((b) => ({ function: { name: b.name, arguments: JSON.stringify(b.input) } })),
+    cut: response.stop_reason === 'max_tokens',
+  }
+}

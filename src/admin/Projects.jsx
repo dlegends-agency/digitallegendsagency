@@ -10,6 +10,7 @@ import { assigneeIds, isAssigned, peopleOf, assigneeColumns, assigneeNames, Assi
 import { MentionField } from './mentions'
 import { useCategories, useTeam, COLORS, COLOR_NAMES } from './data'
 import TaskDetail from './TaskDetail'
+import Calendar from './Calendar'
 import { TimerButton } from './timer'
 
 const pctDone = (tasks) => (tasks.length ? Math.round((tasks.filter((t) => t.status === 'done').length / tasks.length) * 100) : 0)
@@ -196,7 +197,7 @@ function NewTaskModal({ defaults = {}, projects, team, me, onClose, onSaved }) {
           <label className={label}>Priority
             <select name="priority" defaultValue="medium" className={sel}>{['high', 'medium', 'low'].map((p) => <option key={p} value={p} className="bg-ink capitalize">{p}</option>)}</select>
           </label>
-          <label className={label}>Due date<input name="due_date" type="date" className={sel} /></label>
+          <label className={label}>Due date<input name="due_date" type="date" defaultValue={defaults.due_date || ''} className={sel} /></label>
         </div>
         <div>
           <p className={label}>Assign to <span className="font-normal normal-case tracking-normal">(pick one or more)</span></p>
@@ -417,6 +418,13 @@ export function ProjectDetail({ id, navigate, me, isSuper }) {
     if (error) { setTasks(prev); setError(error.message) }
   }, [tasks])
 
+  const reschedule = useCallback(async (task, due_date) => {
+    const prev = tasks
+    setTasks((ts) => ts.map((t) => (t.id === task.id ? { ...t, due_date } : t)))
+    const { error } = await supabase.from('tasks').update({ due_date }).eq('id', task.id)
+    if (error) { setTasks(prev); setError(error.message) }
+  }, [tasks])
+
   const setViewPersist = (v) => { setView(v); localStorage.setItem('dl_task_view', v) }
   // The filter numbers count work still to do: open, in progress and blocked, never archived.
   const active = tasks.filter((t) => !t.archived_at && t.status !== 'done')
@@ -468,7 +476,7 @@ export function ProjectDetail({ id, navigate, me, isSuper }) {
       <div className="mb-5 mt-10 flex flex-wrap items-end justify-between gap-4">
         <div>
           <h2 className="text-2xl font-bold tracking-[-0.03em]">Tasks <span className="text-snow/45">{shown.length}{shown.length !== tasks.length ? ` of ${tasks.length}` : ''}</span></h2>
-          <p className="mt-1 text-sm text-snow/55">{view === 'board' ? 'Drag a card to reorder it or change its status (on a phone, use its menu). Click a card for details, checklist and comments.' : 'Tick a task to mark it done. Click a title for details.'}</p>
+          <p className="mt-1 text-sm text-snow/55">{view === 'board' ? 'Drag a card to reorder it or change its status (on a phone, use its menu). Click a card for details, checklist and comments.' : view === 'calendar' ? 'Tasks by due date. Drag a task to another day to reschedule it, or click it for details.' : 'Tick a task to mark it done. Click a title for details.'}</p>
         </div>
         <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
           <div className="glass flex max-w-full overflow-x-auto rounded-full p-1 text-sm font-semibold [scrollbar-width:none]" role="group" aria-label="Filter tasks by assignee">
@@ -483,7 +491,7 @@ export function ProjectDetail({ id, navigate, me, isSuper }) {
             </select>
           )}
           <div className="glass flex rounded-full p-1 text-sm font-semibold">
-            {['list', 'board'].map((v) => <button key={v} onClick={() => setViewPersist(v)} className={`rounded-full px-4 py-1.5 capitalize ${view === v ? 'bg-snow text-ink' : 'text-snow/65'}`}>{v}</button>)}
+            {['list', 'board', 'calendar'].map((v) => <button key={v} onClick={() => setViewPersist(v)} className={`rounded-full px-4 py-1.5 capitalize ${view === v ? 'bg-snow text-ink' : 'text-snow/65'}`}>{v}</button>)}
           </div>
           {(archivedCount > 0 || showArchived) && <button onClick={() => setShowArchived((v) => !v)} aria-pressed={showArchived} className="glass rounded-full px-4 py-2 text-sm font-semibold">{showArchived ? 'Back to tasks' : `Archived (${archivedCount})`}</button>}
           <button onClick={() => setNewTask({ project_id: id })} className={btnWhite}><Icon name="plus" className="h-4 w-4" />New task</button>
@@ -496,7 +504,9 @@ export function ProjectDetail({ id, navigate, me, isSuper }) {
           <button onClick={() => setWho('all')} className="pill-white rounded-full px-4 py-2 text-sm font-semibold">Show everyone's tasks</button>
         </div>
       )}
-      {view === 'board'
+      {view === 'calendar'
+        ? <Calendar tasks={shown} whoOf={(t) => peopleOf(t, team)} onOpen={setOpenTask} onReschedule={reschedule} onAdd={(due_date) => setNewTask({ project_id: id, due_date })} />
+        : view === 'board'
         ? <Board tasks={shown} whoOf={(t) => peopleOf(t, team)} counts={counts} onMove={move} onArchive={archive} onOpen={setOpenTask} onAdd={(status) => setNewTask({ project_id: id, status })} />
         : <TaskList tasks={shown} whoOf={(t) => peopleOf(t, team)} counts={counts} onMove={move} onArchive={archive} onOpen={setOpenTask} />}
 

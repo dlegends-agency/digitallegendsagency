@@ -1,11 +1,12 @@
-// Read-only access to the meetings folder in Google Drive through a service account.
-// Cloudflare settings: GOOGLE_SERVICE_ACCOUNT (secret, the whole JSON key file) and MEETINGS_FOLDER_ID.
-// The folder must be shared with the service account's email address as Viewer.
+// Read-only access to the meeting folders in Google Drive through a service account.
+// Cloudflare settings: GOOGLE_SERVICE_ACCOUNT (secret, the whole JSON key file) and MEETINGS_FOLDER_ID
+// (one or more folder IDs or links, separated by commas).
+// Each folder must be shared with the service account's email address as Viewer.
 const SCOPE = 'https://www.googleapis.com/auth/drive.readonly'
 const FILES = 'https://www.googleapis.com/drive/v3/files'
 const DOC = 'application/vnd.google-apps.document'
 const FOLDER = 'application/vnd.google-apps.folder'
-const MAX_CHARS = 60000
+const SHORTCUT = 'application/vnd.google-apps.shortcut'
 
 // Messages thrown as DriveError are safe to show to the person.
 export class DriveError extends Error {}
@@ -32,7 +33,7 @@ async function accessToken(env) {
   })
   const out = await res.json().catch(() => ({}))
   if (!out.access_token) throw new DriveError('Google rejected the service account key.')
-  return out.access_token
+  return { token: out.access_token, email: account.client_email }
 }
 
 async function google(token, url) {
@@ -44,27 +45,78 @@ async function google(token, url) {
 }
 
 const list = async (token, q) => {
-  const params = new URLSearchParams({ q, orderBy: 'createdTime desc', pageSize: '50', fields: 'files(id,name,mimeType,createdTime,parents)', supportsAllDrives: 'true', includeItemsFromAllDrives: 'true' })
+  const params = new URLSearchParams({ q, orderBy: 'createdTime desc', pageSize: '100', fields: 'files(id,name,mimeType,createdTime,shortcutDetails)', supportsAllDrives: 'true', includeItemsFromAllDrives: 'true' })
   return (await (await google(token, `${FILES}?${params}`)).json()).files || []
 }
 
-// The meeting document to read: the one linked, or the newest. Only documents in the meetings folder
-// (or one level of subfolders) are ever returned, whatever else has been shared with the service account.
-export async function meetingDoc(env, linkedId) {
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
+const iso = (y, m, d) => (m >= 1 && m <= 12 && d >= 1 && d <= 31 ? `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}` : null)
+
+// The date written in some text: "Dec 2, 2026", "December 2", "2026/12/02", "12/2/2026", "today", "yesterday".
+export function dateIn(text, today) {
+  const t = String(text).toLowerCase()
+  let m = t.match(/\b(20\d\d)[-/.](\d{1,2})[-/.](\d{1,2})\b/)
+  if (m) return iso(+m[1], +m[2], +m[3])
+  m = t.match(/\b(\d{1,2})\/(\d{1,2})\/(20\d\d)\b/)
+  if (m) return iso(+m[3], +m[1], +m[2])
+  m = t.match(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec|january|february|march|april|june|july|august|september|october|november|december)\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b(?:,?\s*(20\d\d))?/)
+  if (m) return iso(+(m[3] || today?.slice(0, 4)), MONTHS.indexOf(m[1].slice(0, 3)) + 1, +m[2])
+  if (today && /\btoday\b/.test(t) && /meeting|notes/.test(t)) return today
+  if (today && /\byesterday\b/.test(t) && /meeting|notes/.test(t)) return new Date(Date.parse(`${today}T00:00:00Z`) - 864e5).toISOString().slice(0, 10)
+  return null
+}
+
+const timeIn = (text) => String(text).match(/\b(\d{1,2}):(\d{2})\b/)?.slice(1).map(Number).join(':')
+
+// Documents in the meeting folders and one level of subfolders. Only these are ever read,
+// whatever else has been shared with the service account.
+async function meetingList(token, roots) {
+  const unshared = []
+  const folders = []
+  for (const id of roots) {
+    // Drive answers an unshared folder's listing with nothing, so each folder is checked first.
+    const res = await fetch(`${FILES}/${id}?fields=id&supportsAllDrives=true`, { headers: { authorization: `Bearer ${token}` } })
+    if (!res.ok) { unshared.push(id); continue }
+    const subs = await list(token, `'${id}' in parents and mimeType = '${FOLDER}' and trashed = false`)
+    folders.push(id, ...subs.slice(0, 15).map((f) => f.id))
+  }
+  if (!folders.length) return { docs: [], unshared }
+  const found = await list(token, `(${folders.map((id) => `'${id}' in parents`).join(' or ')}) and (mimeType = '${DOC}' or mimeType = '${SHORTCUT}') and trashed = false`)
+  const docs = found
+    // Meet often files notes as a shortcut to the document.
+    .map((f) => (f.mimeType === SHORTCUT ? (f.shortcutDetails?.targetMimeType === DOC ? { ...f, id: f.shortcutDetails.targetId } : null) : f))
+    .filter(Boolean)
+    .map((f) => ({ id: f.id, name: f.name, created: f.createdTime, date: dateIn(f.name) || f.createdTime?.slice(0, 10) }))
+  const unique = [...new Map(docs.map((d) => [d.id, d])).values()]
+  unique.sort((a, b) => b.date.localeCompare(a.date) || b.created.localeCompare(a.created))
+  return { docs: unique, unshared }
+}
+
+// The meeting to read: the one linked, else the one matching a date in the question, else the newest.
+export async function meetingDoc(env, { linkedId, question = '', today, maxChars = 60000 } = {}) {
   if (!env.GOOGLE_SERVICE_ACCOUNT || !env.MEETINGS_FOLDER_ID) throw new DriveError('Meetings are not connected yet. Add GOOGLE_SERVICE_ACCOUNT and MEETINGS_FOLDER_ID in Cloudflare, then redeploy.')
-  const root = env.MEETINGS_FOLDER_ID.trim()
-  if (!/^[\w-]+$/.test(root)) throw new DriveError('MEETINGS_FOLDER_ID should be only the ID from the end of the folder link.')
-  const token = await accessToken(env)
-  const top = await list(token, `'${root}' in parents and trashed = false`)
-  const folders = [root, ...top.filter((f) => f.mimeType === FOLDER).slice(0, 20).map((f) => f.id)]
-  const docs = await list(token, `(${folders.map((id) => `'${id}' in parents`).join(' or ')}) and mimeType = '${DOC}' and trashed = false`)
-  const doc = linkedId ? docs.find((d) => d.id === linkedId) : docs[0]
-  if (!doc) throw new DriveError(linkedId ? 'That document is not among the recent ones in the meetings folder.' : 'No documents found in the meetings folder. Check that it is shared with the service account.')
+  const roots = env.MEETINGS_FOLDER_ID.split(/[\s,;]+/).filter(Boolean).map((x) => x.match(/folders\/([\w-]+)/)?.[1] || x).slice(0, 5)
+  if (!roots.every((id) => /^[\w-]+$/.test(id))) throw new DriveError('MEETINGS_FOLDER_ID should be folder IDs or folder links, separated by commas.')
+  const { token, email } = await accessToken(env)
+  const { docs, unshared } = await meetingList(token, roots)
+  const share = unshared.length ? ` These folders are not shared with ${email}: ${unshared.map((id) => `…${id.slice(-6)}`).join(', ')}.` : ''
+  if (!docs.length) throw new DriveError(`No meeting documents found.${share || ` Check that the notes are in the folder and it is shared with ${email}.`}`)
+
+  const wanted = linkedId ? null : dateIn(question, today)
+  const sameDay = wanted ? docs.filter((d) => d.date === wanted) : []
+  const doc = linkedId ? docs.find((d) => d.id === linkedId) : sameDay.find((d) => timeIn(question) && timeIn(d.name) === timeIn(question)) || sameDay[0] || docs[0]
+  if (!doc) throw new DriveError(`That document is not in the meeting folders.${share}`)
+
   const text = await (await google(token, `${FILES}/${doc.id}/export?mimeType=text/plain`)).text()
+  const notes = []
+  if (wanted && !sameDay.length) notes.push(`No meeting document dated ${wanted} was found. This is the newest one instead.`)
+  if (unshared.length) notes.push(share.trim())
   return {
     name: doc.name,
-    date: doc.createdTime?.slice(0, 10),
-    text: text.length > MAX_CHARS ? `${text.slice(0, MAX_CHARS)}\n[the rest of the document did not fit]` : text,
-    cut: text.length > MAX_CHARS,
+    date: doc.date,
+    text: text.length > maxChars ? `${text.slice(0, maxChars)}\n[the rest of the document did not fit]` : text,
+    cut: text.length > maxChars,
+    note: notes.join(' '),
+    recent: docs.slice(0, 15).map((d) => `${d.date}: ${d.name}`),
   }
 }

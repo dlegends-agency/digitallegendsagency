@@ -6,7 +6,7 @@ import { useTeam } from './data'
 import { remember, brainError } from './memory'
 import { useChats } from './chats'
 import Orb from './Orb'
-import { useVoice } from './voice'
+import { useVoice, PAUSES } from './voice'
 import { suggestions } from './suggest'
 import { MODES, TaskUpdates, DocProposals, AutomationProposals, AutomationList, Sources } from './donnaWork'
 import { checkFiles, uploadFiles, addLinks, FileButton } from './attachments'
@@ -267,13 +267,14 @@ export default function AI({ me }) {
   const first = (me.user_metadata?.full_name || me.email || '').split(/[ @]/)[0]
   const hour = new Date().getHours()
   const ideas = suggestions(tasks, me.id)
-  const status = voice.listening ? voice.heard || 'I am listening...'
+  const status = voice.listening ? voice.heard || (voice.pause ? 'I am listening. Take your time...' : 'I am listening. Tap Done when you have finished.')
     : busy ? (mode === 'research' ? 'Searching and reading...' : 'Thinking... Detailed work can take a minute or two.')
       : voice.speaking ? 'Tap me to stop.'
         : messages.length ? 'Tap me to talk.' : `Good ${hour < 12 ? 'morning' : hour < 18 ? 'afternoon' : 'evening'}, ${first}. ${ideas.length ? 'Here is what I noticed.' : 'What are we working on?'}`
   function talk() {
     if (voice.speaking) { voice.stopSpeaking(); return }
-    if (!busy) voice.listen((said) => askRef.current(said, includeMeeting, mode, true))
+    if (voice.listening) { voice.finishListening(); return }
+    if (!busy) voice.listen((said) => askRef.current(said, includeMeeting, mode, true), (kept) => setInput(kept))
   }
 
   return (
@@ -285,13 +286,15 @@ export default function AI({ me }) {
       </PageHeader>
 
       <div className="mb-6 flex flex-col items-center text-center">
-        <button type="button" onClick={talk} disabled={!voice.canListen && !voice.speaking} aria-label={voice.speaking ? 'Stop Donna speaking' : voice.listening ? 'Stop listening' : 'Talk to Donna'} className="rounded-full disabled:cursor-default">
+        <button type="button" onClick={talk} disabled={!voice.canListen && !voice.speaking} aria-label={voice.speaking ? 'Stop Donna speaking' : voice.listening ? 'I have finished speaking' : 'Talk to Donna'} className="rounded-full disabled:cursor-default">
           <Orb state={mood} pulse={voice.pulse} size={messages.length ? 180 : 300} />
         </button>
         <p role="status" className="-mt-2 max-w-xl text-snow/75">{status}</p>
         {mine && <p className="mt-1 text-xs text-snow/40">Signed in as {mine.full_name || me.email}{mine.job_title ? ` · ${mine.job_title}` : me.user_metadata?.job_title ? ` · ${me.user_metadata.job_title}` : ''} · {mine.role === 'super_admin' ? 'Super admin' : 'Admin'}</p>}
         <div className="mt-3 flex flex-wrap justify-center gap-2">
-          {voice.canListen && <button onClick={talk} disabled={busy} className={`${btnGhost} px-4 py-2 text-sm`}>{voice.listening ? 'Done' : 'Talk'}</button>}
+          {voice.canListen && <button onClick={talk} disabled={busy} className={`${btnGhost} px-4 py-2 text-sm`}>{voice.listening ? 'Done, answer me' : 'Talk'}</button>}
+          {voice.listening && <button onClick={voice.cancelListening} className={`${btnGhost} px-4 py-2 text-sm`}>Cancel</button>}
+          {voice.canListen && <select value={voice.pause} onChange={(e) => voice.choosePause(Number(e.target.value))} disabled={voice.listening} aria-label="How long Donna waits before answering" className="glass rounded-full bg-transparent px-4 py-2 text-sm font-semibold outline-none disabled:opacity-50">{PAUSES.map(([ms, l]) => <option key={ms} value={ms} className="bg-ink">{l}</option>)}</select>}
           {voice.canSpeak && <button onClick={voice.toggleVoice} aria-pressed={voice.voiceOn} className={`${btnGhost} px-4 py-2 text-sm`}>{voice.voiceOn ? 'Voice on' : 'Voice off'}</button>}
           {voice.speaking && <button onClick={voice.stopSpeaking} className={`${btnGhost} px-4 py-2 text-sm`}>Stop</button>}
         </div>

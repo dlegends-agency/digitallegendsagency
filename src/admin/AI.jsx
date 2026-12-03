@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { renderMarkdown, PROSE } from './markdown'
 import { supabase } from '../lib/supabase'
 import { assigneeColumns, AssigneePicker } from './assignees'
@@ -199,7 +199,10 @@ function useWidth() {
   return width
 }
 
-const hasCards = (m) => !!(m.tasks?.length || m.updates?.length || m.memories?.length || m.docs?.length || m.automations?.length)
+// The view library is only downloaded when an answer has a view.
+const ViewBlock = lazy(() => import('./views/ViewBlock'))
+
+const hasCards = (m) => !!(m.views?.length || m.tasks?.length || m.updates?.length || m.memories?.length || m.docs?.length || m.automations?.length)
 const readTranscript = () => { try { return localStorage.getItem('dl_donna_transcript') === 'on' } catch { return false } }
 
 export default function AI({ me }) {
@@ -247,7 +250,7 @@ export default function AI({ me }) {
           mode: using,
           spoken: spoken || voice.voiceOn,
           // Earlier proposals go back as text so follow-up questions make sense.
-          messages: next.map((m) => ({ role: m.role, content: [m.content, m.tasks?.length ? `Proposed tasks: ${m.tasks.map((t) => t.title).join('; ')}` : '', m.memories?.length ? `Suggested memories: ${m.memories.map((x) => x.content).join('; ')}` : '', m.docs?.length ? `Proposed documents:\n${m.docs.map((d) => `${d.title}\n${d.content.slice(0, 2000)}`).join('\n\n')}` : '', m.automations?.length ? `Proposed automations: ${m.automations.map((a) => a.title).join('; ')}` : '', m.updates?.length ? `Proposed task changes (${m.applied?.length || 0} applied): ${m.updates.map((u) => u.title).join('; ')}` : ''].filter(Boolean).join('\n\n') })),
+          messages: next.map((m) => ({ role: m.role, content: [m.content, m.tasks?.length ? `Proposed tasks: ${m.tasks.map((t) => t.title).join('; ')}` : '', m.memories?.length ? `Suggested memories: ${m.memories.map((x) => x.content).join('; ')}` : '', m.views?.length ? `Showed this view:\n${m.views.join('\n').slice(0, 2000)}` : '', m.docs?.length ? `Proposed documents:\n${m.docs.map((d) => `${d.title}\n${d.content.slice(0, 2000)}`).join('\n\n')}` : '', m.automations?.length ? `Proposed automations: ${m.automations.map((a) => a.title).join('; ')}` : '', m.updates?.length ? `Proposed task changes (${m.applied?.length || 0} applied): ${m.updates.map((u) => u.title).join('; ')}` : ''].filter(Boolean).join('\n\n') })),
         }),
       })
       const out = res.headers.get('content-type')?.includes('application/json') ? await res.json() : null
@@ -259,7 +262,7 @@ export default function AI({ me }) {
       // Long answers are streamed, so a late failure arrives as an error inside a successful response.
       if (!res.ok || out.error) throw new Error(out.error || 'Something went wrong.')
       // Saved to the chat it was asked in, even if you have moved to another one or left the page.
-      chats.commit(chatId, [...next, { role: 'assistant', content: out.reply, tasks: out.tasks, memories: out.memories, docs: out.docs, automations: out.automations, updates: out.updates, sources: out.sources, recalled: out.recalled, meeting: out.meeting }])
+      chats.commit(chatId, [...next, { role: 'assistant', content: out.reply, tasks: out.tasks, memories: out.memories, docs: out.docs, automations: out.automations, updates: out.updates, views: out.views, sources: out.sources, recalled: out.recalled, meeting: out.meeting }])
       // She answers aloud when you spoke to her, or when her voice is switched on.
       if (spoken || voice.voiceOn) voice.speak(out.reply || 'I have some suggestions for you to review.')
     } catch (e) {
@@ -370,6 +373,7 @@ export default function AI({ me }) {
             <div key={`${chatId}-${i}`} hidden={!transcript && !(i === messages.length - 1 && hasCards(m))} className="min-w-0">
               {m.meeting && <p className="mb-2 text-xs text-snow/45">Read: {m.meeting.name} ({m.meeting.date}){m.meeting.cut ? ' · only the first part fit' : ''}{m.meeting.note && <span className="mt-1 block text-amber-300">{m.meeting.note}</span>}</p>}
               {m.content && <div hidden={!transcript} className={`${card} overflow-x-auto p-5 ${PROSE}`} dangerouslySetInnerHTML={{ __html: renderMarkdown(m.content) }} />}
+              {m.views?.length > 0 && <Suspense fallback={<p className="mt-3 text-sm text-snow/50">Drawing...</p>}>{m.views.map((code, n) => <ViewBlock key={n} code={code} onAsk={(q) => askRef.current(q)} />)}</Suspense>}
               {m.tasks?.length > 0 && <Proposals meeting={m.meeting} tasks={m.tasks} me={me} team={team} projects={projects} created={m.created} onCreated={(n) => chats.mark(chatId, i, 'created', n)} />}
               {m.updates?.length > 0 && <TaskUpdates updates={m.updates} me={me} team={team} done={m.applied} onDone={(n) => chats.mark(chatId, i, 'applied', n)} />}
               {m.memories?.length > 0 && <Memories memories={m.memories} source={m.meeting ? `${m.meeting.name} (${m.meeting.date})` : 'a chat with Donna'} saved={m.saved} onSaved={(n) => chats.mark(chatId, i, 'saved', n)} />}

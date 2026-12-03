@@ -4,4 +4,5 @@ import { defineConfig } from 'vite'
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  resolve: { alias: { '@openuidev/devtools': new URL('./src/admin/views/no-devtools.js', import.meta.url).pathname } },
 })

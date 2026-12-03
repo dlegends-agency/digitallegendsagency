@@ -26,6 +26,7 @@ export default function Account({ user }) {
       job_title: String(f.get('job_title')).trim(),
       phone: String(f.get('phone')).trim(),
       bio: String(f.get('bio')).trim(),
+      responsibilities: String(f.get('responsibilities')).trim(),
     }
     const { error } = await supabase.auth.updateUser({ data })
     setBusy('')
@@ -73,6 +74,7 @@ export default function Account({ user }) {
             <label className={lbl}>Email<input value={user.email} readOnly disabled className={`${inp} opacity-60`} /></label>
             <label className={lbl}>Phone<input name="phone" type="tel" maxLength={40} defaultValue={meta.phone || ''} autoComplete="tel" className={inp} /></label>
           </div>
+          <label className={lbl}>Responsibilities<textarea name="responsibilities" rows={4} maxLength={1000} defaultValue={meta.responsibilities || ''} placeholder="What you look after, e.g. websites, hosting, client reports. Donna uses this to help you and to suggest who should do what." className={`${inp} resize-y`} /></label>
           <label className={lbl}>About you<textarea name="bio" rows={3} maxLength={500} defaultValue={meta.bio || ''} placeholder="A short note for your teammates" className={`${inp} resize-none`} /></label>
           <Note note={profileNote} />
           <button disabled={busy === 'profile'} className={`${btnWhite} justify-self-start`}>{busy === 'profile' ? 'Saving...' : 'Save profile'}</button>

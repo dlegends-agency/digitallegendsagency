@@ -67,6 +67,8 @@ async function handle({ request, env }) {
         user_id: u.id,
         email: u.email,
         full_name: u.user_metadata?.full_name || '',
+        job_title: u.user_metadata?.job_title || '',
+        responsibilities: u.user_metadata?.responsibilities || '',
         created_at: u.created_at,
         last_sign_in_at: u.last_sign_in_at,
         role: roles.get(u.id) || 'none',
@@ -112,7 +114,11 @@ async function handle({ request, env }) {
 
   if (action === 'update') {
     const changes = {}
-    if (typeof body.name === 'string') changes.user_metadata = { full_name: body.name.trim().slice(0, 100) }
+    const details = {}
+    if (typeof body.name === 'string') details.full_name = body.name.trim().slice(0, 100)
+    if (typeof body.job_title === 'string') details.job_title = body.job_title.trim().slice(0, 100)
+    if (typeof body.responsibilities === 'string') details.responsibilities = body.responsibilities.trim().slice(0, 1000)
+    if (Object.keys(details).length) changes.user_metadata = details
     if (typeof body.email === 'string' && body.email.trim().toLowerCase() !== target.email) {
       const email = body.email.trim().toLowerCase()
       if (!EMAIL.test(email) || email.length > 254) return json({ error: 'Enter a valid email address.' }, 400)

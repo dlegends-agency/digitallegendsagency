@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
-import { card, btnGhost, ErrorNote, Icon } from './ui'
+import { assigneeColumns } from './assignees'
+import { card, btnGhost, ErrorNote, Icon, STATUSES, fmtDate } from './ui'
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 export const MODES = [
@@ -37,6 +38,51 @@ function Approvals({ items, done = [], onDone, action, doneLabel, save, children
         )
       })}
     </ul>
+  )
+}
+
+const label = Object.fromEntries(STATUSES.map(([k, l]) => [k, l]))
+const matches = (m, name) => [m.full_name, m.email.split('@')[0], m.email, m.full_name?.split(' ')[0]].some((x) => x && x.toLowerCase() === name.trim().toLowerCase())
+
+// Changes to existing tasks, shown as "before → after" and applied only when approved.
+export function TaskUpdates({ updates, me, team, done, onDone }) {
+  async function save({ task_id, changes }) {
+    const row = {}
+    if (changes.status) { row.status = changes.status; row.completed_at = changes.status === 'done' ? new Date().toISOString() : null }
+    if (changes.priority) row.priority = changes.priority
+    if (changes.due_date) row.due_date = changes.due_date
+    if (changes.assignees) {
+      const ids = changes.assignees.map((n) => team.find((m) => matches(m, n))?.user_id)
+      if (ids.some((id) => !id)) return `Not applied: "${changes.assignees.join(', ')}" includes a name that is not on the team.`
+      Object.assign(row, assigneeColumns([...new Set(ids)], team, true))
+    }
+    if (Object.keys(row).length) {
+      const { data, error } = await supabase.from('tasks').update(row).eq('id', task_id).select('id')
+      if (error) return error.message
+      if (!data.length) return 'That task no longer exists.'
+    }
+    if (changes.comment) {
+      const { error } = await supabase.from('task_comments').insert({ task_id, body: changes.comment, author_id: me.id })
+      if (error) return `The comment was not added: ${error.message}`
+    }
+    return null
+  }
+  return (
+    <Approvals items={updates} done={done} onDone={onDone} save={save} action="Apply" doneLabel="Applied">
+      {({ title, reason, current, changes }) => (
+        <>
+          <p className="font-semibold">{title}</p>
+          <ul className="mt-1 grid gap-0.5 text-sm text-snow/70">
+            {changes.status && <li>Status: {label[current.status]} → <strong>{label[changes.status]}</strong></li>}
+            {changes.priority && <li className="capitalize">Priority: {current.priority} → <strong>{changes.priority}</strong></li>}
+            {changes.due_date && <li>Due: {fmtDate(current.due_date) || 'none'} → <strong>{fmtDate(changes.due_date)}</strong></li>}
+            {changes.assignees && <li>Assigned: {current.assignees.join(', ') || 'nobody'} → <strong>{changes.assignees.join(', ')}</strong></li>}
+            {changes.comment && <li className="whitespace-pre-wrap">Add comment: “{changes.comment}”</li>}
+          </ul>
+          {reason && <p className="mt-2 text-xs text-snow/45">{reason}</p>}
+        </>
+      )}
+    </Approvals>
   )
 }
 

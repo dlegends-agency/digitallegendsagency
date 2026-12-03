@@ -8,7 +8,7 @@ import { useChats } from './chats'
 import Orb from './Orb'
 import { useVoice } from './voice'
 import { suggestions } from './suggest'
-import { MODES, DocProposals, AutomationProposals, AutomationList, Sources } from './donnaWork'
+import { MODES, TaskUpdates, DocProposals, AutomationProposals, AutomationList, Sources } from './donnaWork'
 import { checkFiles, uploadFiles, addLinks, FileButton } from './attachments'
 import { field, card, btnGhost, ErrorNote, PageHeader, todayStr, fmtDate, fmtDateTime, Icon, PRIORITY } from './ui'
 
@@ -230,7 +230,7 @@ export default function AI({ me }) {
           includeMeeting: meeting,
           mode: using,
           // Earlier proposals go back as text so follow-up questions make sense.
-          messages: next.map((m) => ({ role: m.role, content: [m.content, m.tasks?.length ? `Proposed tasks: ${m.tasks.map((t) => t.title).join('; ')}` : '', m.memories?.length ? `Suggested memories: ${m.memories.map((x) => x.content).join('; ')}` : '', m.docs?.length ? `Proposed documents:\n${m.docs.map((d) => `${d.title}\n${d.content.slice(0, 2000)}`).join('\n\n')}` : '', m.automations?.length ? `Proposed automations: ${m.automations.map((a) => a.title).join('; ')}` : ''].filter(Boolean).join('\n\n') })),
+          messages: next.map((m) => ({ role: m.role, content: [m.content, m.tasks?.length ? `Proposed tasks: ${m.tasks.map((t) => t.title).join('; ')}` : '', m.memories?.length ? `Suggested memories: ${m.memories.map((x) => x.content).join('; ')}` : '', m.docs?.length ? `Proposed documents:\n${m.docs.map((d) => `${d.title}\n${d.content.slice(0, 2000)}`).join('\n\n')}` : '', m.automations?.length ? `Proposed automations: ${m.automations.map((a) => a.title).join('; ')}` : '', m.updates?.length ? `Proposed task changes (${m.applied?.length || 0} applied): ${m.updates.map((u) => u.title).join('; ')}` : ''].filter(Boolean).join('\n\n') })),
         }),
       })
       const out = res.headers.get('content-type')?.includes('application/json') ? await res.json() : null
@@ -242,7 +242,7 @@ export default function AI({ me }) {
       // Long answers are streamed, so a late failure arrives as an error inside a successful response.
       if (!res.ok || out.error) throw new Error(out.error || 'Something went wrong.')
       // Saved to the chat it was asked in, even if you have moved to another one or left the page.
-      chats.commit(chatId, [...next, { role: 'assistant', content: out.reply, tasks: out.tasks, memories: out.memories, docs: out.docs, automations: out.automations, sources: out.sources, recalled: out.recalled, meeting: out.meeting }])
+      chats.commit(chatId, [...next, { role: 'assistant', content: out.reply, tasks: out.tasks, memories: out.memories, docs: out.docs, automations: out.automations, updates: out.updates, sources: out.sources, recalled: out.recalled, meeting: out.meeting }])
       // She answers aloud when you spoke to her, or when her voice is switched on.
       if (spoken || voice.voiceOn) voice.speak(out.reply || 'I have some suggestions for you to review.')
     } catch (e) {
@@ -262,6 +262,7 @@ export default function AI({ me }) {
     if (waiting) askRef.current(waiting, false, null)
   }, [])
 
+  const mine = team.find((m) => m.user_id === me.id)
   const mood = voice.listening ? 'listening' : busy ? 'thinking' : voice.speaking ? 'speaking' : 'idle'
   const first = (me.user_metadata?.full_name || me.email || '').split(/[ @]/)[0]
   const hour = new Date().getHours()
@@ -288,6 +289,7 @@ export default function AI({ me }) {
           <Orb state={mood} pulse={voice.pulse} size={messages.length ? 180 : 300} />
         </button>
         <p role="status" className="-mt-2 max-w-xl text-snow/75">{status}</p>
+        {mine && <p className="mt-1 text-xs text-snow/40">Signed in as {mine.full_name || me.email}{mine.job_title ? ` · ${mine.job_title}` : me.user_metadata?.job_title ? ` · ${me.user_metadata.job_title}` : ''} · {mine.role === 'super_admin' ? 'Super admin' : 'Admin'}</p>}
         <div className="mt-3 flex flex-wrap justify-center gap-2">
           {voice.canListen && <button onClick={talk} disabled={busy} className={`${btnGhost} px-4 py-2 text-sm`}>{voice.listening ? 'Done' : 'Talk'}</button>}
           {voice.canSpeak && <button onClick={voice.toggleVoice} aria-pressed={voice.voiceOn} className={`${btnGhost} px-4 py-2 text-sm`}>{voice.voiceOn ? 'Voice on' : 'Voice off'}</button>}
@@ -328,6 +330,7 @@ export default function AI({ me }) {
               {m.meeting && <p className="mb-2 text-xs text-snow/45">Read: {m.meeting.name} ({m.meeting.date}){m.meeting.cut ? ' · only the first part fit' : ''}{m.meeting.note && <span className="mt-1 block text-amber-300">{m.meeting.note}</span>}</p>}
               {m.content && <div className={`${card} overflow-x-auto p-5 ${PROSE}`} dangerouslySetInnerHTML={{ __html: renderMarkdown(m.content) }} />}
               {m.tasks?.length > 0 && <Proposals meeting={m.meeting} tasks={m.tasks} me={me} team={team} projects={projects} created={m.created} onCreated={(n) => chats.mark(chatId, i, 'created', n)} />}
+              {m.updates?.length > 0 && <TaskUpdates updates={m.updates} me={me} team={team} done={m.applied} onDone={(n) => chats.mark(chatId, i, 'applied', n)} />}
               {m.memories?.length > 0 && <Memories memories={m.memories} source={m.meeting ? `${m.meeting.name} (${m.meeting.date})` : 'a chat with Donna'} saved={m.saved} onSaved={(n) => chats.mark(chatId, i, 'saved', n)} />}
               {m.docs?.length > 0 && <DocProposals docs={m.docs} me={me} done={m.savedDocs} onDone={(n) => chats.mark(chatId, i, 'savedDocs', n)} />}
               {m.automations?.length > 0 && <AutomationProposals automations={m.automations} done={m.turnedOn} onDone={(n) => chats.mark(chatId, i, 'turnedOn', n)} />}
@@ -358,7 +361,7 @@ export default function AI({ me }) {
           <button disabled={busy || !input.trim()} className="pill-white rounded-full px-5 py-2 text-sm font-semibold disabled:opacity-50">Ask</button>
         </div>
       </form>
-      <p className="mt-2 text-xs text-snow/40">Your question, workspace tasks, brain notes and any meeting you include are sent to an external AI service. Voice uses your browser’s speech service. Donna can be wrong, so check before approving anything.</p>
+      <p className="mt-2 text-xs text-snow/40">Your question, your own recent activity, workspace tasks, brain notes and any meeting you include are sent to an external AI service. Voice uses your browser’s speech service. Donna can be wrong, so check before approving anything.</p>
 
       {!messages.length && !asking && (
         <div className="mt-6 grid gap-3 sm:grid-cols-2">

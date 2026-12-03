@@ -87,7 +87,7 @@ function ManageUser({ user, onClose, onChanged }) {
   async function save(e) {
     e.preventDefault()
     const f = new FormData(e.currentTarget)
-    await run('save', 'update', { name: f.get('name'), email: f.get('email') }, () => setNote('Saved.'))
+    await run('save', 'update', { name: f.get('name'), email: f.get('email'), job_title: f.get('job_title'), responsibilities: f.get('responsibilities') }, () => setNote('Saved.'))
   }
   async function setRole(role) {
     setBusy('role'); setError(''); setNote('')
@@ -117,6 +117,8 @@ function ManageUser({ user, onClose, onChanged }) {
         <form onSubmit={save} className="grid gap-4">
           <label className={label}>Name<input name="name" defaultValue={user.full_name} maxLength={100} autoComplete="off" className={`${field} mt-2 normal-case tracking-normal`} /></label>
           <label className={label}>Email<input name="email" type="email" required defaultValue={user.email} autoComplete="off" className={`${field} mt-2 normal-case tracking-normal`} /></label>
+          <label className={label}>Job title<input name="job_title" defaultValue={user.job_title} maxLength={100} autoComplete="off" className={`${field} mt-2 normal-case tracking-normal`} /></label>
+          <label className={label}>Responsibilities<textarea name="responsibilities" rows={3} defaultValue={user.responsibilities} maxLength={1000} placeholder="What they look after. Donna uses this." className={`${field} mt-2 resize-y normal-case tracking-normal`} /></label>
           <div><button disabled={!!busy} className={btnWhite}>{busy === 'save' ? 'Saving...' : 'Save changes'}</button></div>
         </form>
 

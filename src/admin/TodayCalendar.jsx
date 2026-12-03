@@ -57,7 +57,7 @@ export default function TodayCalendar({ tasks, user, isSuper, onChanged }) {
   const closeTask = () => { setOpenTask(null); onChanged() }
 
   return (
-    <section className={`${card} min-w-0 p-4 md:p-6`}>
+    <section className={`${card} flex h-full min-w-0 flex-col p-4 md:p-6`}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-xl font-bold tracking-[-0.03em]">Task calendar</h2>
         <div className="glass flex rounded-full p-1 text-sm font-semibold" role="group" aria-label="Whose tasks">
@@ -75,8 +75,8 @@ export default function TodayCalendar({ tasks, user, isSuper, onChanged }) {
       </div>
       <ErrorNote error={error} />
 
-      <div className="mt-4 grid gap-5 lg:grid-cols-2">
-        <div className="min-w-0">
+      <div className="mt-4 grid gap-5 lg:grid-cols-2 xl:min-h-0 xl:flex-1 xl:grid-rows-[minmax(0,1fr)]">
+        <div className="flex min-h-0 min-w-0 flex-col">
           <div className="mb-2 flex items-center justify-between gap-2">
             <h3 className="min-w-0 truncate font-semibold" aria-live="polite">{month.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}</h3>
             <div className="flex shrink-0 gap-1 whitespace-nowrap">
@@ -86,14 +86,14 @@ export default function TodayCalendar({ tasks, user, isSuper, onChanged }) {
             </div>
           </div>
           <div className="grid grid-cols-7 text-center text-[11px] font-semibold uppercase text-snow/35">{['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'].map((d) => <span key={d} className="py-1">{d}</span>)}</div>
-          <div className="grid grid-cols-7 gap-1">
+          <div className="grid grid-cols-7 gap-1 xl:min-h-0 xl:flex-1 xl:auto-rows-fr">
             {monthDays(month.getFullYear(), month.getMonth()).map((d) => {
               const items = byDay[d] || []
               const states = [...new Set(items.map((t) => stateOf(t, today)))]
               const selected = !only && d === day
               return (
                 <button key={d} data-date={d} onClick={() => pick(d)} aria-pressed={selected} aria-label={`${fmtDate(d)}, ${items.length} task${items.length === 1 ? '' : 's'}`}
-                  className={`flex aspect-square min-w-0 flex-col items-center justify-center rounded-xl border text-sm sm:aspect-[5/4] ${selected ? 'border-transparent bg-snow text-ink' : d === today ? 'border-white/50' : 'border-transparent hover:bg-white/10'} ${d.startsWith(prefix) || selected ? '' : 'text-snow/25'}`}>
+                  className={`flex aspect-square min-w-0 flex-col items-center justify-center rounded-xl border text-sm sm:aspect-[5/4] xl:aspect-auto ${selected ? 'border-transparent bg-snow text-ink' : d === today ? 'border-white/50' : 'border-transparent hover:bg-white/10'} ${d.startsWith(prefix) || selected ? '' : 'text-snow/25'}`}>
                   <span className="font-semibold">{Number(d.slice(8))}</span>
                   <span className="mt-0.5 flex h-2 items-center gap-0.5">
                     {states.map((s) => <span key={s} className={`h-1.5 w-1.5 rounded-full ${STATES[s][1]}`} />)}
@@ -105,13 +105,13 @@ export default function TodayCalendar({ tasks, user, isSuper, onChanged }) {
           </div>
         </div>
 
-        <div className="min-w-0">
+        <div className="flex min-h-0 min-w-0 flex-col">
           <div className="mb-2 flex min-h-8 items-center justify-between gap-2">
             <h3 className="font-semibold">{only ? `${STATES[only][0]} tasks` : day === today ? 'Today' : new Date(`${day}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })} <span className="text-snow/40">{list.length}</span></h3>
             {!only && <button onClick={() => withProjects(() => setAdding(true))} className={`${btnGhost} px-3 py-1.5 text-sm`}><Icon name="plus" className="h-3.5 w-3.5" />Add</button>}
           </div>
           {!tasks ? <p className="text-sm text-snow/55">Loading...</p> : !list.length ? <p className="rounded-2xl border border-dashed border-white/12 p-5 text-center text-sm text-snow/50">{only ? `No ${STATES[only][0].toLowerCase()} tasks.` : 'Nothing is due on this day.'}</p> : (
-            <ul className="grid max-h-96 gap-2 overflow-y-auto">
+            <ul className="grid max-h-96 content-start gap-2 overflow-y-auto xl:max-h-none xl:min-h-0 xl:flex-1">
               {list.map((t) => {
                 const s = stateOf(t, today)
                 return (

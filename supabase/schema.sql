@@ -961,3 +961,7 @@ create policy "own automations" on public.donna_automations
 
 alter table public.notifications drop constraint if exists notifications_kind_check;
 alter table public.notifications add constraint notifications_kind_check check (kind in ('assigned', 'mentioned', 'brief', 'automation'));
+
+-- Allows project descriptions up to 20,000 characters. Safe to run more than once.
+alter table public.projects drop constraint if exists projects_description_check;
+alter table public.projects add constraint projects_description_check check (char_length(description) <= 20000);

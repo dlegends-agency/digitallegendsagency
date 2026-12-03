@@ -91,7 +91,7 @@ function ProjectModal({ project, cats, onClose, onSaved, onDeleted }) {
     const q = project ? supabase.from('projects').update(row).eq('id', project.id).select().single() : supabase.from('projects').insert(row).select().single()
     const { data, error } = await q
     setBusy(false)
-    if (error) setError(error.message); else onSaved(data)
+    if (error) setError(/projects_description_check/.test(error.message) ? 'To save more than 5,000 characters, run supabase/longer-project-description.sql in the Supabase SQL Editor.' : error.message); else onSaved(data)
   }
   async function remove() {
     if (!window.confirm('Delete this project and all of its tasks permanently?')) return
@@ -113,7 +113,7 @@ function ProjectModal({ project, cats, onClose, onSaved, onDeleted }) {
             </div>
             <label className={label}>Due date<input name="due_date" type="date" defaultValue={project?.due_date || ''} className={`${field} mt-2 normal-case tracking-normal`} /></label>
           </div>
-          <label className={label}>Description<textarea name="description" rows={3} maxLength={5000} defaultValue={project?.description || ''} className={`${field} mt-2 resize-none normal-case tracking-normal`} /></label>
+          <label className={label}>Description<textarea name="description" rows={12} maxLength={20000} defaultValue={project?.description || ''} className={`${field} mt-2 resize-y normal-case leading-relaxed tracking-normal`} /></label>
           <ErrorNote error={error} />
           <div className="mt-2 flex items-center justify-between gap-3">
             {project ? <button type="button" onClick={remove} className="text-sm text-pink hover:underline">Delete project</button> : <span />}
@@ -353,6 +353,18 @@ function TaskList({ tasks, whoOf, counts, onMove, onOpen, onArchive }) {
   )
 }
 
+// A long description shows its first lines, with the rest one click away.
+function Description({ text }) {
+  const [open, setOpen] = useState(false)
+  const long = text.length > 600 || text.split('\n').length > 6
+  return (
+    <div className="mt-3">
+      <p className={`whitespace-pre-line break-words leading-relaxed text-snow/75 ${long && !open ? 'line-clamp-6' : ''}`}>{text}</p>
+      {long && <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="mt-2 text-sm font-semibold text-snow/55 underline decoration-white/25 underline-offset-4 hover:text-snow">{open ? 'Show less' : 'Show more'}</button>}
+    </div>
+  )
+}
+
 /* ---------------- Project detail ---------------- */
 export function ProjectDetail({ id, navigate, me, isSuper }) {
   const [project, setProject] = useState(undefined)
@@ -443,17 +455,17 @@ export function ProjectDetail({ id, navigate, me, isSuper }) {
       <button onClick={() => navigate('#/projects')} className="mb-6 inline-flex items-center gap-2 text-sm text-snow/65 hover:text-snow"><Icon name="back" className="h-4 w-4" />Projects</button>
       <ErrorNote error={error} />
       <section className={`${card} mt-2 overflow-hidden`}>
-        <div className="flex flex-wrap items-start justify-between gap-5 p-5 sm:items-center md:p-8">
-          <div className="flex min-w-0 flex-col gap-4 sm:flex-row sm:items-center sm:gap-6">
+        <div className="flex flex-wrap items-start justify-between gap-5 p-5 md:p-8">
+          <div className="flex min-w-0 flex-1 basis-72 flex-col gap-4 sm:flex-row sm:items-start sm:gap-6">
             <Ring pct={pct} />
-            <div>
+            <div className="min-w-0 flex-1">
               {project.category && <p className="flex items-center gap-2 text-sm text-snow/65"><span className={`h-2 w-2 rounded-full ${cats.colorOf(project.category)}`} />{project.category}</p>}
               <h1 className="text-3xl font-bold tracking-[-0.04em] md:text-4xl">{project.name}</h1>
               <p className="mt-1 text-sm text-snow/55">
                 {overdueDays > 0 ? <span className="text-pink">Overdue {fmtDate(project.due_date)}</span> : project.due_date ? `Due ${fmtDate(project.due_date)}` : 'No due date'} · {count('done')} / {tasks.length} tasks done
               </p>
               {project.created_by_email && <p className="mt-1 text-xs text-snow/45">Created by {project.created_by_email} on {fmtDate(project.created_at.slice(0, 10))}</p>}
-              {project.description && <p className="mt-3 max-w-xl text-snow/75">{project.description}</p>}
+              {project.description && <Description key={project.id} text={project.description} />}
             </div>
           </div>
           <button onClick={() => setEditing(true)} className={btnGhost}><Icon name="pencil" className="h-4 w-4" />Edit</button>

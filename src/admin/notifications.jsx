@@ -50,6 +50,7 @@ export function NotificationPanel({ notes, me, isSuper, onClose }) {
 
   async function open(n) {
     if (!n.read_at) notes.markRead([n.id])
+    if (n.kind === 'brief') { onClose(); window.location.hash = '#/today'; return }
     if (!n.task_id) return
     const [t, p] = await Promise.all([
       supabase.from('tasks').select('*').eq('id', n.task_id).maybeSingle(),

@@ -6,6 +6,7 @@ import { TimerButton, useTimer, useElapsed, fmtClock } from './timer'
 import { card, fmtDate, isOverdue, todayStr, dayKey, Bar, Avatar, ErrorNote, Icon, PRIORITY } from './ui'
 import { useCategories, COLORS } from './data'
 import { isAssigned } from './assignees'
+import DonnaCard from './DonnaCard'
 import { fetchEntries, byDay, today, addDays, mondayOf, parse, fmtMin } from './time'
 
 const lbl = 'text-xs font-semibold uppercase tracking-[0.16em] text-snow/45'
@@ -350,6 +351,7 @@ export default function Today({ user, navigate, isSuper }) {
     <motion.div variants={container} initial="hidden" animate="show" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-12">
       <div className="xl:col-span-12"><Hero user={user} m={m} navigate={navigate} /></div>
       {error && <div className="xl:col-span-12"><ErrorNote error={error} /></div>}
+      <div className="xl:col-span-12"><DonnaCard userId={user.id} navigate={navigate} /></div>
 
       <div className="grid grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-2 xl:col-span-12 xl:grid-cols-4">
         <Kpi title="Visits, 7 days" loading={loading} value={m?.visits7 || 0} spark={m?.visits || [0, 0]} labels={m?.days} color="#2f7bff" delta={m && { cur: m.visits7, prev: m.visitsPrev }} foot="Website sessions" onClick={() => navigate('#/analytics')} />

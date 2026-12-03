@@ -14,21 +14,21 @@ export class ClaudeError extends Error {
   }
 }
 
-export async function askClaude(env, { system, context, messages, tools }) {
+export async function askClaude(env, { system, context, messages, tools = [], maxTokens = 32000, effort = 'medium', timeout = 280000 }) {
   const model = env.CLAUDE_MODEL?.trim() || MODEL
   const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY.trim() })
   let response
   try {
     response = await client.beta.messages.stream({
       model,
-      max_tokens: 32000,
-      output_config: { effort: 'medium' },
+      max_tokens: maxTokens,
+      output_config: { effort },
       ...(HAS_FALLBACK.test(model) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } : {}),
       system: [{ type: 'text', text: system }, { type: 'text', text: context, cache_control: { type: 'ephemeral' } }],
-      tools: tools.map(({ function: f }) => ({ name: f.name, description: f.description, strict: true, input_schema: f.parameters })),
+      ...(tools.length ? { tools: tools.map(({ function: f }) => ({ name: f.name, description: f.description, strict: true, input_schema: f.parameters })) } : {}),
       messages,
     // A limit on everything, retries included. Streaming allows long answers; only the finished one is used.
-    }, { signal: AbortSignal.timeout(280000) }).finalMessage()
+    }, { signal: AbortSignal.timeout(timeout) }).finalMessage()
   } catch (error) {
     console.error('claude', error)
     if (error instanceof Anthropic.AuthenticationError) throw new ClaudeError('The Claude API key was rejected. Check ANTHROPIC_API_KEY in Cloudflare.')

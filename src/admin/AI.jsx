@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import DOMPurify from 'dompurify'
-import { marked } from 'marked'
+import { renderMarkdown, PROSE } from './markdown'
 import { supabase } from '../lib/supabase'
 import { assigneeColumns, AssigneePicker } from './assignees'
 import { useTeam } from './data'
@@ -16,9 +15,6 @@ const IDEAS = [
   ['Plan my day', 'Look at the open tasks and suggest what the team should do first today.'],
   ['Plan a project', 'Propose a short task list for launching a new client website.'],
 ]
-
-// Replies are shown as formatted text only: no images or other things that could load from elsewhere.
-const render = (md) => DOMPurify.sanitize(marked.parse(md), { ALLOWED_TAGS: ['p', 'br', 'strong', 'em', 'del', 'ul', 'ol', 'li', 'h1', 'h2', 'h3', 'h4', 'code', 'pre', 'blockquote', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'hr'], ALLOWED_ATTR: [] })
 
 const sameName = (member, name) => [member.full_name, member.email.split('@')[0], member.email, member.full_name?.split(' ')[0]]
   .some((x) => x && x.toLowerCase() === name.trim().toLowerCase())
@@ -243,6 +239,15 @@ export default function AI({ me }) {
     setBusy(false)
   }
 
+  // A question typed on the Today page is asked as soon as this page opens.
+  const askRef = useRef(null)
+  askRef.current = ask
+  useEffect(() => {
+    let waiting = null
+    try { waiting = sessionStorage.getItem('dl_donna_question'); sessionStorage.removeItem('dl_donna_question') } catch { /* nothing waiting */ }
+    if (waiting) askRef.current(waiting, false)
+  }, [])
+
   return (
     <div className="mx-auto max-w-3xl">
       <PageHeader title="Donna" sub="Ask about your projects, tasks and meetings, or have Donna draft new tasks.">
@@ -274,7 +279,7 @@ export default function AI({ me }) {
           : (
             <div key={`${chatId}-${i}`} className="min-w-0">
               {m.meeting && <p className="mb-2 text-xs text-snow/45">Read: {m.meeting.name} ({m.meeting.date}){m.meeting.cut ? ' · only the first part fit' : ''}{m.meeting.note && <span className="mt-1 block text-amber-300">{m.meeting.note}</span>}</p>}
-              {m.content && <div className={`${card} overflow-x-auto p-5 leading-relaxed [&_h1]:text-xl [&_h1]:font-bold [&_h2]:text-lg [&_h2]:font-bold [&_h3]:font-bold [&_li]:ml-5 [&_ol]:list-decimal [&_p+p]:mt-3 [&_td]:border [&_td]:border-white/15 [&_td]:px-3 [&_td]:py-1.5 [&_th]:border [&_th]:border-white/15 [&_th]:px-3 [&_th]:py-1.5 [&_ul]:list-disc`} dangerouslySetInnerHTML={{ __html: render(m.content) }} />}
+              {m.content && <div className={`${card} overflow-x-auto p-5 ${PROSE}`} dangerouslySetInnerHTML={{ __html: renderMarkdown(m.content) }} />}
               {m.tasks?.length > 0 && <Proposals meeting={m.meeting} tasks={m.tasks} me={me} team={team} projects={projects} created={m.created} onCreated={(n) => chats.mark(chatId, i, 'created', n)} />}
               {m.memories?.length > 0 && <Memories memories={m.memories} source={m.meeting ? `${m.meeting.name} (${m.meeting.date})` : 'a chat with Donna'} saved={m.saved} onSaved={(n) => chats.mark(chatId, i, 'saved', n)} />}
               {m.recalled?.length > 0 && <p className="mt-2 text-xs text-snow/40">Brain notes read: {m.recalled.slice(0, 8).join(', ')}{m.recalled.length > 8 ? ` and ${m.recalled.length - 8} more` : ''}</p>}

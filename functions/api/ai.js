@@ -144,6 +144,9 @@ const UPDATE_TOOL = listTool('propose_updates', 'Suggest changes to existing tas
   reason: { type: 'string', description: 'why, in one sentence' },
 })
 
+// Added when the answer will be read aloud.
+const SPOKEN = 'Your chat answer will be spoken aloud. Talk like a colleague in conversation: short natural sentences, contractions, no headings, lists, tables, symbols, brackets, ids or web addresses, and say dates like "Friday the fourth". Keep it under about 90 words, mention only what matters most, and end with a question or next step when useful. Put detail into proposals (tasks, documents and so on), which stay complete and written normally.'
+
 // What each way of working asks of Donna.
 const MODES = {
   plan: 'Mode: Plan. Turn the request into a clear plan: goal, steps in order with owners and dates where known, risks, and the first thing to do today. Offer the steps as tasks with propose_tasks.',
@@ -324,6 +327,7 @@ async function handle({ request, env }) {
     const mode = Object.hasOwn(MODES, body.mode) ? body.mode : null
     if (mode === 'research' && !env.ANTHROPIC_API_KEY) return json({ error: 'Research needs the Claude API. Add ANTHROPIC_API_KEY in Cloudflare.' }, 424)
     if (mode) context += `\n<current_mode>${MODES[mode]}</current_mode>`
+    if (body.spoken === true) context += `\n<spoken_reply>${SPOKEN}</spoken_reply>`
     const tools = [TOOL, MEMORY_TOOL, DOC_TOOL, AUTOMATION_TOOL, UPDATE_TOOL]
     const ask = env.ANTHROPIC_API_KEY
       ? await askClaude(env, { system: SYSTEM, context, messages, tools, search: mode === 'research' })

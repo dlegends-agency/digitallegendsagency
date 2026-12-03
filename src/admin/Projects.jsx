@@ -126,7 +126,7 @@ function ProjectModal({ project, cats, onClose, onSaved, onDeleted }) {
   )
 }
 
-function NewTaskModal({ defaults = {}, projects, team, me, onClose, onSaved }) {
+export function NewTaskModal({ defaults = {}, projects, team, me, onClose, onSaved }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [files, setFiles] = useState([])

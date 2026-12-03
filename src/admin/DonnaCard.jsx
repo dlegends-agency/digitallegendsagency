@@ -47,7 +47,7 @@ export default function DonnaCard({ userId, navigate }) {
   }
 
   return (
-    <section className={`${card} p-5 md:p-6`}>
+    <section className={`${card} flex h-full min-w-0 flex-col p-5 md:p-6`}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="flex items-center gap-2 text-xl font-bold tracking-[-0.03em]"><Orb state={busy ? 'thinking' : 'idle'} size={64} className="-my-3 -ml-3" />Donna<span className="text-sm font-normal text-snow/45">Your report for today</span></h2>
         <div className="flex gap-2">
@@ -57,9 +57,9 @@ export default function DonnaCard({ userId, navigate }) {
       </div>
       <ErrorNote error={error} />
       {open && (
-        <div className="mt-3" aria-live="polite">
+        <div className="mt-4 flex-1" aria-live="polite">
           {brief
-            ? <><div className={`max-h-96 overflow-y-auto text-sm ${PROSE}`} dangerouslySetInnerHTML={{ __html: renderMarkdown(brief.content) }} /><p className="mt-3 text-xs text-snow/40">Written {fmtDateTime(brief.created_at)}</p></>
+            ? <><div className={`max-h-[460px] overflow-y-auto rounded-2xl border border-white/10 bg-white/[0.03] p-4 text-sm ${PROSE} [&_h3]:text-xs [&_h3]:uppercase [&_h3]:tracking-[0.14em] [&_h3]:text-snow/55 [&_h3:first-child]:mt-0 [&_li]:mt-1.5`} dangerouslySetInnerHTML={{ __html: renderMarkdown(brief.content) }} /><p className="mt-3 text-xs text-snow/40">Written {fmtDateTime(brief.created_at)}</p></>
             : <p className="text-sm text-snow/55">{busy ? 'Donna is looking at your tasks...' : brief === undefined ? 'Loading...' : 'Your report arrives every day at 8:00 AM Philippine time.'}</p>}
         </div>
       )}

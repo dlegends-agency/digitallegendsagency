@@ -6,11 +6,11 @@ import { useTeam } from './data'
 import { remember, brainError } from './memory'
 import { useChats } from './chats'
 import Orb from './Orb'
-import { useVoice, PAUSES } from './voice'
+import { useVoice } from './voice'
 import { suggestions } from './suggest'
 import { MODES, TaskUpdates, DocProposals, AutomationProposals, AutomationList, Sources } from './donnaWork'
 import { checkFiles, uploadFiles, addLinks, FileButton } from './attachments'
-import { field, card, btnGhost, ErrorNote, PageHeader, todayStr, fmtDate, fmtDateTime, Icon, PRIORITY } from './ui'
+import { field, card, btnGhost, ErrorNote, todayStr, fmtDate, fmtDateTime, Icon, PRIORITY } from './ui'
 
 const IDEAS = [
   ['Latest meeting', 'Read the latest meeting document, summarise it, and propose tasks with a project and assignees for each.', true],
@@ -188,7 +188,23 @@ function Memories({ memories, source, saved = [], onSaved }) {
   )
 }
 
+function useWidth() {
+  const [width, setWidth] = useState(() => window.innerWidth)
+  useEffect(() => {
+    const f = () => setWidth(window.innerWidth)
+    window.addEventListener('resize', f)
+    return () => window.removeEventListener('resize', f)
+  }, [])
+  return width
+}
+
+const hasCards = (m) => !!(m.tasks?.length || m.updates?.length || m.memories?.length || m.docs?.length || m.automations?.length)
+const readTranscript = () => { try { return localStorage.getItem('dl_donna_transcript') === 'on' } catch { return false } }
+
 export default function AI({ me }) {
+  const width = useWidth()
+  const [transcript, setTranscript] = useState(readTranscript) // hidden unless switched on
+  const toggleTranscript = () => setTranscript((on) => { try { localStorage.setItem('dl_donna_transcript', on ? 'off' : 'on') } catch { /* not remembered */ } return !on })
   const chats = useChats()
   const { id: chatId, messages } = chats.open
   const [showHistory, setShowHistory] = useState(false)
@@ -229,6 +245,7 @@ export default function AI({ me }) {
           includeDocs,
           includeMeeting: meeting,
           mode: using,
+          spoken: spoken || voice.voiceOn,
           // Earlier proposals go back as text so follow-up questions make sense.
           messages: next.map((m) => ({ role: m.role, content: [m.content, m.tasks?.length ? `Proposed tasks: ${m.tasks.map((t) => t.title).join('; ')}` : '', m.memories?.length ? `Suggested memories: ${m.memories.map((x) => x.content).join('; ')}` : '', m.docs?.length ? `Proposed documents:\n${m.docs.map((d) => `${d.title}\n${d.content.slice(0, 2000)}`).join('\n\n')}` : '', m.automations?.length ? `Proposed automations: ${m.automations.map((a) => a.title).join('; ')}` : '', m.updates?.length ? `Proposed task changes (${m.applied?.length || 0} applied): ${m.updates.map((u) => u.title).join('; ')}` : ''].filter(Boolean).join('\n\n') })),
         }),
@@ -267,7 +284,7 @@ export default function AI({ me }) {
   const first = (me.user_metadata?.full_name || me.email || '').split(/[ @]/)[0]
   const hour = new Date().getHours()
   const ideas = suggestions(tasks, me.id)
-  const status = voice.listening ? voice.heard || (voice.pause ? 'I am listening. Take your time...' : 'I am listening. Tap Done when you have finished.')
+  const status = voice.listening ? (transcript && voice.heard) || 'I am listening. Take your time...'
     : busy ? (mode === 'research' ? 'Searching and reading...' : 'Thinking... Detailed work can take a minute or two.')
       : voice.speaking ? 'Tap me to stop.'
         : messages.length ? 'Tap me to talk.' : `Good ${hour < 12 ? 'morning' : hour < 18 ? 'afternoon' : 'evening'}, ${first}. ${ideas.length ? 'Here is what I noticed.' : 'What are we working on?'}`
@@ -277,33 +294,26 @@ export default function AI({ me }) {
     if (!busy) voice.listen((said) => askRef.current(said, includeMeeting, mode, true), (kept) => setInput(kept))
   }
 
-  return (
-    <div className="mx-auto max-w-3xl">
-      <PageHeader title="Donna" sub="Plan, research, analyse, create and automate. Type, or tap Donna and talk.">
-        <button onClick={() => setShowAutomations((v) => !v)} aria-expanded={showAutomations} className={btnGhost}>Automations</button>
-        <button onClick={() => setShowHistory((v) => !v)} aria-expanded={showHistory} className={btnGhost}>History</button>
-        {messages.length > 0 && <button onClick={() => { chats.start(); setError('') }} className={btnGhost}>New chat</button>}
-      </PageHeader>
+  const talking = messages.length > 0 || asking?.chatId === chatId
+  const last = messages.at(-1)
+  const reviewing = talking && !transcript && last?.role === 'assistant' && hasCards(last)
+  const side = talking && transcript // orb beside the conversation on wide screens
+  // The orb is the centre of the page: large on its own, still prominent next to cards or the transcript.
+  const orb = width < 640 ? (talking ? 150 : Math.min(330, width - 40))
+    : width < 1024 ? (talking ? 250 : 400)
+      : side ? Math.min(400, Math.round(width * 0.26)) : reviewing ? 300 : 440
+  const chip = `${btnGhost} px-4 py-2 text-sm`
 
-      <div className="mb-6 flex flex-col items-center text-center">
-        <button type="button" onClick={talk} disabled={!voice.canListen && !voice.speaking} aria-label={voice.speaking ? 'Stop Donna speaking' : voice.listening ? 'I have finished speaking' : 'Talk to Donna'} className="rounded-full disabled:cursor-default">
-          <Orb state={mood} pulse={voice.pulse} size={messages.length ? 180 : 300} />
-        </button>
-        <p role="status" className="-mt-2 max-w-xl text-snow/75">{status}</p>
-        {mine && <p className="mt-1 text-xs text-snow/40">Signed in as {mine.full_name || me.email}{mine.job_title ? ` · ${mine.job_title}` : me.user_metadata?.job_title ? ` · ${me.user_metadata.job_title}` : ''} · {mine.role === 'super_admin' ? 'Super admin' : 'Admin'}</p>}
-        <div className="mt-3 flex flex-wrap justify-center gap-2">
-          {voice.canListen && <button onClick={talk} disabled={busy} className={`${btnGhost} px-4 py-2 text-sm`}>{voice.listening ? 'Done, answer me' : 'Talk'}</button>}
-          {voice.listening && <button onClick={voice.cancelListening} className={`${btnGhost} px-4 py-2 text-sm`}>Cancel</button>}
-          {voice.canListen && <select value={voice.pause} onChange={(e) => voice.choosePause(Number(e.target.value))} disabled={voice.listening} aria-label="How long Donna waits before answering" className="glass rounded-full bg-transparent px-4 py-2 text-sm font-semibold outline-none disabled:opacity-50">{PAUSES.map(([ms, l]) => <option key={ms} value={ms} className="bg-ink">{l}</option>)}</select>}
-          {voice.canSpeak && <button onClick={voice.toggleVoice} aria-pressed={voice.voiceOn} className={`${btnGhost} px-4 py-2 text-sm`}>{voice.voiceOn ? 'Voice on' : 'Voice off'}</button>}
-          {voice.speaking && <button onClick={voice.stopSpeaking} className={`${btnGhost} px-4 py-2 text-sm`}>Stop</button>}
+  return (
+    <div className="w-full min-w-0">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-3xl font-bold tracking-[-0.045em] md:text-4xl">Donna</h1>
+        <div className="flex flex-wrap gap-2">
+          <button onClick={toggleTranscript} aria-pressed={transcript} className={`${chip} ${transcript ? 'ring-1 ring-snow/60' : ''}`}>{transcript ? 'Hide transcript' : 'Show transcript'}</button>
+          <button onClick={() => setShowAutomations((v) => !v)} aria-expanded={showAutomations} className={chip}>Automations</button>
+          <button onClick={() => setShowHistory((v) => !v)} aria-expanded={showHistory} className={chip}>History</button>
+          {messages.length > 0 && <button onClick={() => { voice.stopSpeaking(); chats.start(); setError('') }} className={chip}>New chat</button>}
         </div>
-        {voice.problem && <p className="mt-2 text-sm text-amber-300">{voice.problem}</p>}
-        {!messages.length && !asking && ideas.length > 0 && (
-          <ul className="mt-4 grid w-full gap-2">
-            {ideas.map((x) => <li key={x.text}><button onClick={() => ask(x.prompt, false, x.mode)} disabled={busy} className={`${card} w-full px-4 py-3 text-left text-sm font-semibold hover:border-white/30`}>{x.text}</button></li>)}
-          </ul>
-        )}
       </div>
 
       <ErrorNote error={chats.error} />
@@ -325,13 +335,41 @@ export default function AI({ me }) {
         </div>
       )}
 
+      <div className={side ? 'lg:grid lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] lg:items-start lg:gap-8' : ''}>
+      {/* Donna stays in view for the whole conversation. */}
+      <div className={`flex min-w-0 flex-col items-center py-3 text-center ${talking ? `sticky top-[65px] z-30 bg-ink/95 backdrop-blur ${side ? 'lg:top-4 lg:bg-transparent lg:backdrop-blur-none' : 'lg:top-0'}` : 'pt-6'}`}>
+        <button type="button" onClick={talk} disabled={!voice.canListen && !voice.speaking} aria-label={voice.speaking ? 'Stop Donna speaking' : voice.listening ? 'I have finished speaking' : 'Talk to Donna'} className="max-w-full rounded-full disabled:cursor-default">
+          <Orb state={mood} pulse={voice.pulse} size={orb} />
+        </button>
+        <p role="status" className={`-mt-1 max-w-2xl text-snow/75 md:text-lg ${talking ? 'line-clamp-1 text-sm sm:line-clamp-3' : 'line-clamp-3'}`}>{status}</p>
+        {mine && <p className={`mt-1 text-xs text-snow/40 ${talking ? 'hidden sm:block' : ''}`}>Signed in as {mine.full_name || me.email}{me.user_metadata?.job_title ? ` · ${me.user_metadata.job_title}` : ''} · {mine.role === 'super_admin' ? 'Super admin' : 'Admin'}</p>}
+        <div className="mt-2 flex flex-wrap justify-center gap-2 sm:mt-3">
+          {voice.canListen && <button onClick={talk} disabled={busy} className="pill-white rounded-full px-6 py-2 text-sm font-semibold disabled:opacity-50">{voice.listening ? 'Done, answer me' : 'Talk'}</button>}
+          {voice.listening && <button onClick={voice.cancelListening} className={chip}>Cancel</button>}
+          {voice.canSpeak && <button onClick={voice.toggleVoice} aria-pressed={voice.voiceOn} className={chip}>{voice.voiceOn ? 'Voice on' : 'Voice off'}</button>}
+          {voice.speaking && <button onClick={voice.stopSpeaking} className={chip}>Stop</button>}
+        </div>
+        {voice.problem && <p className="mt-2 text-sm text-amber-300">{voice.problem}</p>}
+        {!transcript && !busy && !voice.listening && last?.role === 'assistant' && last.content && (
+          <button onClick={toggleTranscript} className="mt-2 text-sm text-snow/55 underline decoration-white/25 underline-offset-4 hover:text-snow">Read her answer</button>
+        )}
+      </div>
+
+      <div className={`min-w-0 ${side ? '' : 'mx-auto w-full max-w-4xl'}`}>
+      {!talking && ideas.length > 0 && (
+        <ul className="mb-4 grid gap-2 xl:grid-cols-3">
+          {ideas.map((x) => <li key={x.text}><button onClick={() => ask(x.prompt, false, x.mode)} disabled={busy} className={`${card} h-full w-full px-4 py-3 text-left text-sm font-semibold hover:border-white/30`}>{x.text}</button></li>)}
+        </ul>
+      )}
+
       <div className="grid gap-4" aria-live="polite">
         {messages.map((m, i) => (m.role === 'user'
-          ? <p key={`${chatId}-${i}`} className="justify-self-end whitespace-pre-wrap rounded-2xl rounded-br-sm bg-white/10 px-4 py-3">{m.content}</p>
+          ? <p key={`${chatId}-${i}`} hidden={!transcript} className="justify-self-end whitespace-pre-wrap rounded-2xl rounded-br-sm bg-white/10 px-4 py-3">{m.content}</p>
           : (
-            <div key={`${chatId}-${i}`} className="min-w-0">
+            // Kept in place when hidden, so edits to suggestions survive switching the transcript.
+            <div key={`${chatId}-${i}`} hidden={!transcript && !(i === messages.length - 1 && hasCards(m))} className="min-w-0">
               {m.meeting && <p className="mb-2 text-xs text-snow/45">Read: {m.meeting.name} ({m.meeting.date}){m.meeting.cut ? ' · only the first part fit' : ''}{m.meeting.note && <span className="mt-1 block text-amber-300">{m.meeting.note}</span>}</p>}
-              {m.content && <div className={`${card} overflow-x-auto p-5 ${PROSE}`} dangerouslySetInnerHTML={{ __html: renderMarkdown(m.content) }} />}
+              {m.content && <div hidden={!transcript} className={`${card} overflow-x-auto p-5 ${PROSE}`} dangerouslySetInnerHTML={{ __html: renderMarkdown(m.content) }} />}
               {m.tasks?.length > 0 && <Proposals meeting={m.meeting} tasks={m.tasks} me={me} team={team} projects={projects} created={m.created} onCreated={(n) => chats.mark(chatId, i, 'created', n)} />}
               {m.updates?.length > 0 && <TaskUpdates updates={m.updates} me={me} team={team} done={m.applied} onDone={(n) => chats.mark(chatId, i, 'applied', n)} />}
               {m.memories?.length > 0 && <Memories memories={m.memories} source={m.meeting ? `${m.meeting.name} (${m.meeting.date})` : 'a chat with Donna'} saved={m.saved} onSaved={(n) => chats.mark(chatId, i, 'saved', n)} />}
@@ -343,7 +381,7 @@ export default function AI({ me }) {
           )))}
         {asking?.chatId === chatId && (
           <>
-            <p className="justify-self-end whitespace-pre-wrap rounded-2xl rounded-br-sm bg-white/10 px-4 py-3">{asking.question}</p>
+            <p hidden={!transcript} className="justify-self-end whitespace-pre-wrap rounded-2xl rounded-br-sm bg-white/10 px-4 py-3">{asking.question}</p>
           </>
         )}
         <div ref={end} />
@@ -366,8 +404,8 @@ export default function AI({ me }) {
       </form>
       <p className="mt-2 text-xs text-snow/40">Your question, your own recent activity, workspace tasks, brain notes and any meeting you include are sent to an external AI service. Voice uses your browser’s speech service. Donna can be wrong, so check before approving anything.</p>
 
-      {!messages.length && !asking && (
-        <div className="mt-6 grid gap-3 sm:grid-cols-2">
+      {!talking && (
+        <div className="mt-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {IDEAS.map(([name, prompt, meeting]) => (
             <button key={name} onClick={() => ask(prompt, !!meeting, null)} disabled={busy} className={`${card} p-4 text-left hover:border-white/30`}>
               <span className="block font-semibold">{name}</span><span className="mt-1 block text-sm text-snow/50">{prompt}</span>
@@ -375,6 +413,8 @@ export default function AI({ me }) {
           ))}
         </div>
       )}
+      </div>
+      </div>
     </div>
   )
 }

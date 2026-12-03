@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import DocTable from './DocTable'
+import { importFile, IMPORT_TYPES } from './importDocs'
 import { field, btnWhite, btnGhost, card, Icon, ErrorNote, PageHeader, fmtDateTime } from './ui'
 
 const friendly = (m) => (/schema cache|does not exist|permission denied|PGRST205/i.test(m || '') ? 'Docs are not set up yet. Run supabase/add-docs.sql in the Supabase SQL Editor, then refresh.' : m)
@@ -39,13 +40,40 @@ function DocList({ me, navigate }) {
   const [q, setQ] = useState('')
   const [stars, toggleStar] = useStars()
   const [busy, setBusy] = useState(false)
+  const [asPrivate, setAsPrivate] = useState(false)
+  const [report, setReport] = useState([]) // lines about the last import
+  const [importing, setImporting] = useState('')
+  const [dragging, setDragging] = useState(false)
+  const [round, setRound] = useState(0)
+
+  async function importFiles(files) {
+    if (busy || !files.length) return
+    setBusy(true); setError(''); setReport([])
+    const lines = []
+    let last = null
+    let failed = 0
+    for (const file of files.slice(0, 20)) {
+      setImporting(file.name)
+      try {
+        const { title, blocks, notes } = await importFile(file)
+        const { data, error } = await supabase.from('docs').insert({ title, blocks, owner_id: me.id, is_private: asPrivate }).select('id').single()
+        if (error) throw new Error(friendly(error.message))
+        last = data.id
+        lines.push(`${file.name}: imported.${notes.length ? ` ${notes.join(' ')}` : ''}`)
+      } catch (e) { failed++; lines.push(`${file.name}: not imported. ${e.message}`) }
+    }
+    if (files.length > 20) lines.push('Only 20 files can be imported at a time.')
+    setBusy(false); setImporting(''); setReport(lines); setRound((n) => n + 1)
+    // One clean import opens straight away; anything worth reading stays on this page.
+    if (files.length === 1 && !failed && !lines[0].includes('imported. ')) navigate(`#/docs/${last}`)
+  }
 
   useEffect(() => {
     supabase.from('docs').select('id,title,tags,is_private,archived_at,owner_id,created_by_email,updated_at').order('updated_at', { ascending: false }).then(({ data, error }) => {
       if (error) setError(friendly(error.message))
       setDocs(data || [])
     })
-  }, [])
+  }, [round])
 
   async function create(make) {
     if (busy) return
@@ -66,12 +94,25 @@ function DocList({ me, navigate }) {
   const needle = q.trim().toLowerCase()
   const shown = (docs || []).filter(filter).filter((d) => !needle || `${d.title} ${d.tags.join(' ')}`.toLowerCase().includes(needle))
 
+  const hasFiles = (e) => e.dataTransfer.types.includes('Files')
   return (
-    <div>
+    <div className={`rounded-3xl ${dragging ? 'outline-dashed outline-2 outline-offset-8 outline-pink/70' : ''}`}
+      onDragOver={(e) => { if (hasFiles(e)) { e.preventDefault(); setDragging(true) } }}
+      onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setDragging(false) }}
+      onDrop={(e) => { if (hasFiles(e)) { e.preventDefault(); setDragging(false); importFiles([...e.dataTransfer.files]) } }}>
       <PageHeader title="Docs" sub="Shared notes, lists and tables for the team.">
+        <label className={`${btnGhost} cursor-pointer focus-within:ring-1 focus-within:ring-snow/60 ${busy ? 'pointer-events-none opacity-50' : ''}`}>
+          {importing ? 'Importing...' : 'Import files'}
+          <input type="file" multiple accept={`${IMPORT_TYPES},.doc,.xls`} disabled={busy} className="sr-only" onChange={(e) => { const files = [...e.target.files]; e.target.value = ''; importFiles(files) }} />
+        </label>
         <button onClick={() => create(TEMPLATES[0][2])} disabled={busy} className={btnWhite}><Icon name="plus" className="h-4 w-4" />New doc</button>
       </PageHeader>
       <ErrorNote error={error} />
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-dashed border-white/15 px-4 py-3 text-sm text-snow/60">
+        <span>{importing ? `Reading ${importing}...` : 'Drop files here, or use Import files: HTML, Word (.docx), Excel (.xlsx), CSV, PDF or text, up to 10 MB each.'}</span>
+        <label className="flex items-center gap-2"><input type="checkbox" checked={asPrivate} onChange={(e) => setAsPrivate(e.target.checked)} className="accent-pink" />Import as private</label>
+      </div>
+      {report.length > 0 && <ul role="status" className={`${card} mb-6 grid gap-1 p-4 text-sm`}>{report.map((line, i) => <li key={i} className={line.includes('not imported') ? 'text-pink' : 'text-snow/75'}>{line}</li>)}</ul>}
 
       <p className="mb-3 text-sm text-snow/50">Templates</p>
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">

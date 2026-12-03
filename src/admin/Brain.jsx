@@ -115,7 +115,7 @@ export default function Brain() {
   const shown = (notes || []).filter((n) => (kind === 'all' || n.kind === kind) && (!needle || `${n.title} ${n.body}`.toLowerCase().includes(needle)))
 
   return (
-    <div className={!open && view === 'galaxy' ? 'w-full' : 'mx-auto max-w-4xl'}>
+    <div className="w-full min-w-0">
       <PageHeader title="Brain" sub="What Donna remembers. Edit or delete anything that is wrong.">
         {!open && <div className="glass flex rounded-full p-1 text-sm font-semibold" role="group" aria-label="View">{[['galaxy', 'Galaxy'], ['list', 'List']].map(([v, l]) => <button key={v} onClick={() => chooseView(v)} aria-pressed={view === v} className={`rounded-full px-4 py-1.5 ${view === v ? 'bg-snow text-ink' : 'text-snow/65'}`}>{l}</button>)}</div>}
         {notes?.length > 0 && <button onClick={() => download(notes)} className={btnGhost}>Export Markdown</button>}
@@ -131,18 +131,18 @@ export default function Brain() {
         notes === null ? <p className="text-snow/55">Loading...</p> : <BrainGalaxy key={synced} notes={notes} onOpenNote={setOpen} onNewNote={openTitle} />
       ) : (
         <>
-          <div className="mb-4 flex flex-wrap gap-3">
-            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search the brain" aria-label="Search the brain" className={`${field} max-w-xs py-2 text-sm`} />
-            <select value={kind} onChange={(e) => setKind(e.target.value)} aria-label="Type" className={`${field} w-auto py-2 text-sm capitalize`}>{['all', ...KINDS].map((k) => <option key={k} value={k} className="bg-ink">{k}</option>)}</select>
+          <div className="mb-4 flex flex-col gap-3 sm:flex-row">
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search the brain" aria-label="Search the brain" className={`${field} py-2 text-sm sm:max-w-md sm:flex-1`} />
+            <select value={kind} onChange={(e) => setKind(e.target.value)} aria-label="Type" className={`${field} py-2 text-sm capitalize sm:!w-52`}>{['all', ...KINDS].map((k) => <option key={k} value={k} className="bg-ink">{k}</option>)}</select>
           </div>
           {notes === null ? <p className="text-snow/55">Loading...</p> : !shown.length ? <p className="text-snow/55">{notes.length ? 'No notes match.' : 'Nothing remembered yet. Add a note, or ask Donna to remember something.'}</p> : (
-            <ul className="grid gap-3 sm:grid-cols-2">
+            <ul className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3 min-[1800px]:grid-cols-4">
               {shown.map((n) => (
-                <li key={n.id}>
-                  <button onClick={() => setOpen(n)} className={`${card} h-full w-full p-4 text-left hover:border-white/30`}>
+                <li key={n.id} className="min-w-0">
+                  <button onClick={() => setOpen(n)} className={`${card} flex h-full w-full flex-col break-words p-4 text-left hover:border-white/30 md:p-5`}>
                     <span className="block font-semibold">{n.title}</span>
                     <span className="mt-1 block text-xs capitalize text-snow/45">{n.kind}</span>
-                    <span className="mt-2 line-clamp-3 block text-sm text-snow/60">{n.body.replace(LINK, (_, t, a) => a || t)}</span>
+                    <span className="mt-2 line-clamp-5 text-sm leading-relaxed text-snow/60">{n.body.replace(LINK, (_, t, a) => a || t)}</span>
                   </button>
                 </li>
               ))}

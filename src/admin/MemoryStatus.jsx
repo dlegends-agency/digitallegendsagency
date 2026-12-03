@@ -32,11 +32,15 @@ export default function MemoryStatus({ onSynced }) {
 
   const items = counts && [['Projects', counts.projects], ['Tasks', counts.tasks], ['Shared docs', counts.docs], ['Meetings', counts.meetings], ['Brain notes', counts.notes]]
   return (
-    <div className={`${card} mb-4 flex flex-wrap items-center gap-x-6 gap-y-3 p-4`}>
-      <p className="text-sm font-semibold">Donna’s memory</p>
-      {items?.map(([name, n]) => <p key={name} className="text-sm text-snow/55"><span className="mr-1.5 text-lg font-bold tabular-nums text-snow">{n ?? '–'}</span>{name}</p>)}
-      <button onClick={sync} disabled={busy} className={`${btnGhost} ml-auto !px-4 !py-2 text-sm`}>{busy ? 'Syncing...' : 'Sync meetings'}</button>
-      <p role="status" className="basis-full text-xs text-snow/45">
+    <div className={`${card} mb-4 p-4 md:p-5`}>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm font-semibold">Donna’s memory</p>
+        <button onClick={sync} disabled={busy} className={`${btnGhost} !px-4 !py-2 text-sm`}>{busy ? 'Syncing...' : 'Sync meetings'}</button>
+      </div>
+      <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+        {items?.map(([name, n]) => <p key={name} className="rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-3 text-xs text-snow/55"><span className="block text-2xl font-bold tabular-nums text-snow">{n ?? '–'}</span>{name}</p>)}
+      </div>
+      <p role="status" className="mt-3 text-xs text-snow/45">
         {message || (counts && counts.meetings === null ? 'Run supabase/add-memory.sql in the Supabase SQL Editor to switch on meeting memory and search.' : counts?.synced ? `Meetings last synced ${fmtDateTime(counts.synced)}. Private docs are not included.` : 'No meetings synced yet. Private docs are not included.')}
       </p>
     </div>

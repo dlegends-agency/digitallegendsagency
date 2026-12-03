@@ -5,6 +5,10 @@ import { assigneeColumns, AssigneePicker } from './assignees'
 import { useTeam } from './data'
 import { remember, brainError } from './memory'
 import { useChats } from './chats'
+import Orb from './Orb'
+import { useVoice } from './voice'
+import { suggestions } from './suggest'
+import { MODES, DocProposals, AutomationProposals, AutomationList, Sources } from './donnaWork'
 import { checkFiles, uploadFiles, addLinks, FileButton } from './attachments'
 import { field, card, btnGhost, ErrorNote, PageHeader, todayStr, fmtDate, fmtDateTime, Icon, PRIORITY } from './ui'
 
@@ -194,7 +198,12 @@ export default function AI({ me }) {
   const [includeMeeting, setIncludeMeeting] = useState(false)
   const [projects, setProjects] = useState([])
   const { team } = useTeam()
+  const voice = useVoice()
+  const [mode, setMode] = useState(null)
+  const [tasks, setTasks] = useState([])
+  const [showAutomations, setShowAutomations] = useState(false)
 
+  useEffect(() => { supabase.from('tasks').select('*').neq('status', 'done').then(({ data }) => setTasks(data || [])) }, [])
   useEffect(() => { supabase.from('projects').select('id,name').order('name').then(({ data }) => setProjects(data || [])) }, [])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -202,10 +211,12 @@ export default function AI({ me }) {
 
   useEffect(() => { if (messages.length || asking) end.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }) }, [messages, asking])
 
-  async function ask(question, meeting = includeMeeting) {
+  async function ask(question, meeting = includeMeeting, using = mode, spoken = false) {
     question = question.trim()
     if (!question || busy) return
+    voice.stopSpeaking()
     setIncludeMeeting(meeting)
+    setMode(using)
     const next = [...messages, { role: 'user', content: question }]
     setAsking({ chatId, question }); setInput(''); setBusy(true); setError('')
     try {
@@ -217,8 +228,9 @@ export default function AI({ me }) {
           today: todayStr(),
           includeDocs,
           includeMeeting: meeting,
+          mode: using,
           // Earlier proposals go back as text so follow-up questions make sense.
-          messages: next.map((m) => ({ role: m.role, content: [m.content, m.tasks?.length ? `Proposed tasks: ${m.tasks.map((t) => t.title).join('; ')}` : '', m.memories?.length ? `Suggested memories: ${m.memories.map((x) => x.content).join('; ')}` : ''].filter(Boolean).join('\n\n') })),
+          messages: next.map((m) => ({ role: m.role, content: [m.content, m.tasks?.length ? `Proposed tasks: ${m.tasks.map((t) => t.title).join('; ')}` : '', m.memories?.length ? `Suggested memories: ${m.memories.map((x) => x.content).join('; ')}` : '', m.docs?.length ? `Proposed documents:\n${m.docs.map((d) => `${d.title}\n${d.content.slice(0, 2000)}`).join('\n\n')}` : '', m.automations?.length ? `Proposed automations: ${m.automations.map((a) => a.title).join('; ')}` : ''].filter(Boolean).join('\n\n') })),
         }),
       })
       const out = res.headers.get('content-type')?.includes('application/json') ? await res.json() : null
@@ -230,7 +242,9 @@ export default function AI({ me }) {
       // Long answers are streamed, so a late failure arrives as an error inside a successful response.
       if (!res.ok || out.error) throw new Error(out.error || 'Something went wrong.')
       // Saved to the chat it was asked in, even if you have moved to another one or left the page.
-      chats.commit(chatId, [...next, { role: 'assistant', content: out.reply, tasks: out.tasks, memories: out.memories, recalled: out.recalled, meeting: out.meeting }])
+      chats.commit(chatId, [...next, { role: 'assistant', content: out.reply, tasks: out.tasks, memories: out.memories, docs: out.docs, automations: out.automations, sources: out.sources, recalled: out.recalled, meeting: out.meeting }])
+      // She answers aloud when you spoke to her, or when her voice is switched on.
+      if (spoken || voice.voiceOn) voice.speak(out.reply || 'I have some suggestions for you to review.')
     } catch (e) {
       // Put the question back so it can be sent again.
       setInput(question); setError(e.message)
@@ -245,17 +259,50 @@ export default function AI({ me }) {
   useEffect(() => {
     let waiting = null
     try { waiting = sessionStorage.getItem('dl_donna_question'); sessionStorage.removeItem('dl_donna_question') } catch { /* nothing waiting */ }
-    if (waiting) askRef.current(waiting, false)
+    if (waiting) askRef.current(waiting, false, null)
   }, [])
+
+  const mood = voice.listening ? 'listening' : busy ? 'thinking' : voice.speaking ? 'speaking' : 'idle'
+  const first = (me.user_metadata?.full_name || me.email || '').split(/[ @]/)[0]
+  const hour = new Date().getHours()
+  const ideas = suggestions(tasks, me.id)
+  const status = voice.listening ? voice.heard || 'I am listening...'
+    : busy ? (mode === 'research' ? 'Searching and reading...' : 'Thinking... Detailed work can take a minute or two.')
+      : voice.speaking ? 'Tap me to stop.'
+        : messages.length ? 'Tap me to talk.' : `Good ${hour < 12 ? 'morning' : hour < 18 ? 'afternoon' : 'evening'}, ${first}. ${ideas.length ? 'Here is what I noticed.' : 'What are we working on?'}`
+  function talk() {
+    if (voice.speaking) { voice.stopSpeaking(); return }
+    if (!busy) voice.listen((said) => askRef.current(said, includeMeeting, mode, true))
+  }
 
   return (
     <div className="mx-auto max-w-3xl">
-      <PageHeader title="Donna" sub="Ask about your projects, tasks and meetings, or have Donna draft new tasks.">
+      <PageHeader title="Donna" sub="Plan, research, analyse, create and automate. Type, or tap Donna and talk.">
+        <button onClick={() => setShowAutomations((v) => !v)} aria-expanded={showAutomations} className={btnGhost}>Automations</button>
         <button onClick={() => setShowHistory((v) => !v)} aria-expanded={showHistory} className={btnGhost}>History</button>
         {messages.length > 0 && <button onClick={() => { chats.start(); setError('') }} className={btnGhost}>New chat</button>}
       </PageHeader>
 
+      <div className="mb-6 flex flex-col items-center text-center">
+        <button type="button" onClick={talk} disabled={!voice.canListen && !voice.speaking} aria-label={voice.speaking ? 'Stop Donna speaking' : voice.listening ? 'Stop listening' : 'Talk to Donna'} className="rounded-full disabled:cursor-default">
+          <Orb state={mood} pulse={voice.pulse} size={messages.length ? 180 : 300} />
+        </button>
+        <p role="status" className="-mt-2 max-w-xl text-snow/75">{status}</p>
+        <div className="mt-3 flex flex-wrap justify-center gap-2">
+          {voice.canListen && <button onClick={talk} disabled={busy} className={`${btnGhost} px-4 py-2 text-sm`}>{voice.listening ? 'Done' : 'Talk'}</button>}
+          {voice.canSpeak && <button onClick={voice.toggleVoice} aria-pressed={voice.voiceOn} className={`${btnGhost} px-4 py-2 text-sm`}>{voice.voiceOn ? 'Voice on' : 'Voice off'}</button>}
+          {voice.speaking && <button onClick={voice.stopSpeaking} className={`${btnGhost} px-4 py-2 text-sm`}>Stop</button>}
+        </div>
+        {voice.problem && <p className="mt-2 text-sm text-amber-300">{voice.problem}</p>}
+        {!messages.length && !asking && ideas.length > 0 && (
+          <ul className="mt-4 grid w-full gap-2">
+            {ideas.map((x) => <li key={x.text}><button onClick={() => ask(x.prompt, false, x.mode)} disabled={busy} className={`${card} w-full px-4 py-3 text-left text-sm font-semibold hover:border-white/30`}>{x.text}</button></li>)}
+          </ul>
+        )}
+      </div>
+
       <ErrorNote error={chats.error} />
+      {showAutomations && <AutomationList />}
       {showHistory && (
         <div className={`${card} mb-6 max-h-96 overflow-y-auto p-2`}>
           {!chats.list.length && <p className="p-3 text-sm text-snow/55">No saved chats yet.</p>}
@@ -282,13 +329,15 @@ export default function AI({ me }) {
               {m.content && <div className={`${card} overflow-x-auto p-5 ${PROSE}`} dangerouslySetInnerHTML={{ __html: renderMarkdown(m.content) }} />}
               {m.tasks?.length > 0 && <Proposals meeting={m.meeting} tasks={m.tasks} me={me} team={team} projects={projects} created={m.created} onCreated={(n) => chats.mark(chatId, i, 'created', n)} />}
               {m.memories?.length > 0 && <Memories memories={m.memories} source={m.meeting ? `${m.meeting.name} (${m.meeting.date})` : 'a chat with Donna'} saved={m.saved} onSaved={(n) => chats.mark(chatId, i, 'saved', n)} />}
+              {m.docs?.length > 0 && <DocProposals docs={m.docs} me={me} done={m.savedDocs} onDone={(n) => chats.mark(chatId, i, 'savedDocs', n)} />}
+              {m.automations?.length > 0 && <AutomationProposals automations={m.automations} done={m.turnedOn} onDone={(n) => chats.mark(chatId, i, 'turnedOn', n)} />}
+              <Sources sources={m.sources} />
               {m.recalled?.length > 0 && <p className="mt-2 text-xs text-snow/40">Brain notes read: {m.recalled.slice(0, 8).join(', ')}{m.recalled.length > 8 ? ` and ${m.recalled.length - 8} more` : ''}</p>}
             </div>
           )))}
         {asking?.chatId === chatId && (
           <>
             <p className="justify-self-end whitespace-pre-wrap rounded-2xl rounded-br-sm bg-white/10 px-4 py-3">{asking.question}</p>
-            <p className="text-sm text-snow/55">Thinking... Full task briefs can take a minute or two.</p>
           </>
         )}
         <div ref={end} />
@@ -296,8 +345,11 @@ export default function AI({ me }) {
 
       <ErrorNote error={error} />
 
-      <form onSubmit={(e) => { e.preventDefault(); ask(input) }} className={`${card} mt-4 p-3`}>
-        <textarea value={input} onChange={(e) => setInput(e.target.value)} rows={3} maxLength={8000} aria-label="Ask Donna" placeholder="Ask Donna, or paste a meeting document link. Enter sends."
+      <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="What should Donna do">
+        {MODES.map(([key, name]) => <button key={key} type="button" onClick={() => setMode(mode === key ? null : key)} aria-pressed={mode === key} className={`rounded-full border px-4 py-1.5 text-sm font-semibold ${mode === key ? 'border-transparent bg-snow text-ink' : 'border-white/12 text-snow/65 hover:text-snow'}`}>{name}</button>)}
+      </div>
+      <form onSubmit={(e) => { e.preventDefault(); ask(input) }} className={`${card} mt-3 p-3`}>
+        <textarea value={input} onChange={(e) => setInput(e.target.value)} rows={3} maxLength={8000} aria-label="Ask Donna" placeholder={MODES.find((m) => m[0] === mode)?.[2] || 'Ask Donna, or paste a meeting document link. Enter sends.'}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); ask(input) } }}
           className={`${field} resize-y border-transparent bg-transparent`} />
         <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
@@ -306,12 +358,12 @@ export default function AI({ me }) {
           <button disabled={busy || !input.trim()} className="pill-white rounded-full px-5 py-2 text-sm font-semibold disabled:opacity-50">Ask</button>
         </div>
       </form>
-      <p className="mt-2 text-xs text-snow/40">Your question, workspace tasks, brain notes and any meeting you include are sent to an external AI service. Donna can be wrong, so check before creating tasks.</p>
+      <p className="mt-2 text-xs text-snow/40">Your question, workspace tasks, brain notes and any meeting you include are sent to an external AI service. Voice uses your browser’s speech service. Donna can be wrong, so check before approving anything.</p>
 
       {!messages.length && !asking && (
         <div className="mt-6 grid gap-3 sm:grid-cols-2">
           {IDEAS.map(([name, prompt, meeting]) => (
-            <button key={name} onClick={() => ask(prompt, !!meeting)} disabled={busy} className={`${card} p-4 text-left hover:border-white/30`}>
+            <button key={name} onClick={() => ask(prompt, !!meeting, null)} disabled={busy} className={`${card} p-4 text-left hover:border-white/30`}>
               <span className="block font-semibold">{name}</span><span className="mt-1 block text-sm text-snow/50">{prompt}</span>
             </button>
           ))}

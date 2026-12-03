@@ -14,21 +14,34 @@ export class ClaudeError extends Error {
   }
 }
 
-export async function askClaude(env, { system, context, messages, tools = [], maxTokens = 32000, effort = 'medium', timeout = 280000 }) {
+export async function askClaude(env, { system, context, messages, tools = [], search = false, maxTokens = 32000, effort = 'medium', timeout = 280000 }) {
   const model = env.CLAUDE_MODEL?.trim() || MODEL
   const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY.trim() })
+  const asked = tools.map(({ function: f }) => ({ name: f.name, description: f.description, strict: true, input_schema: f.parameters }))
+  // Web search runs on Anthropic's side. Smaller older models only have the basic version.
+  if (search) asked.push({ type: /haiku/.test(model) ? 'web_search_20250305' : 'web_search_20260209', name: 'web_search', max_uses: 5 })
+  const turns = [...messages]
+  const content = []
   let response
   try {
-    response = await client.beta.messages.stream({
-      model,
-      max_tokens: maxTokens,
-      output_config: { effort },
-      ...(HAS_FALLBACK.test(model) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } : {}),
-      system: [{ type: 'text', text: system }, { type: 'text', text: context, cache_control: { type: 'ephemeral' } }],
-      ...(tools.length ? { tools: tools.map(({ function: f }) => ({ name: f.name, description: f.description, strict: true, input_schema: f.parameters })) } : {}),
-      messages,
-    // A limit on everything, retries included. Streaming allows long answers; only the finished one is used.
-    }, { signal: AbortSignal.timeout(timeout) }).finalMessage()
+    // A limit on everything, retries and search rounds included.
+    const signal = AbortSignal.timeout(timeout)
+    for (let round = 0; round < 4; round++) {
+      // Streaming allows long answers; only the finished one is used.
+      response = await client.beta.messages.stream({
+        model,
+        max_tokens: maxTokens,
+        output_config: { effort },
+        ...(HAS_FALLBACK.test(model) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } : {}),
+        system: [{ type: 'text', text: system }, { type: 'text', text: context, cache_control: { type: 'ephemeral' } }],
+        ...(asked.length ? { tools: asked } : {}),
+        messages: turns,
+      }, { signal }).finalMessage()
+      content.push(...response.content)
+      // A long search pauses; sending the reply back lets it carry on.
+      if (response.stop_reason !== 'pause_turn') break
+      turns.push({ role: 'assistant', content: response.content })
+    }
   } catch (error) {
     console.error('claude', error)
     if (error instanceof Anthropic.AuthenticationError) throw new ClaudeError('The Claude API key was rejected. Check ANTHROPIC_API_KEY in Cloudflare.')
@@ -40,10 +53,17 @@ export async function askClaude(env, { system, context, messages, tools = [], ma
     throw error
   }
   if (response.stop_reason === 'refusal') throw new ClaudeError('Claude could not help with that request.', 422)
+  // The pages Donna actually quoted or found.
+  const cited = content.flatMap((b) => (b.type === 'text' ? b.citations || [] : [])).filter((c) => c.url)
+  const found = content.flatMap((b) => (b.type === 'web_search_tool_result' && Array.isArray(b.content) ? b.content : [])).filter((r) => r.url)
+  const sources = [...new Map((cited.length ? cited : found).map((c) => [c.url, { url: c.url, title: c.title || c.url }])).values()].slice(0, 8)
   return {
-    reply: response.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n').trim(),
+    // With search, one answer arrives in many pieces around the citations, so they are joined without gaps.
+    reply: content.filter((b) => b.type === 'text').map((b) => b.text).join(search ? '' : '\n').trim(),
     // Same shape as the other provider, so tool input is checked by the same code.
-    calls: response.content.filter((b) => b.type === 'tool_use').map((b) => ({ function: { name: b.name, arguments: JSON.stringify(b.input) } })),
-    cut: response.stop_reason === 'max_tokens',
+    calls: content.filter((b) => b.type === 'tool_use').map((b) => ({ function: { name: b.name, arguments: JSON.stringify(b.input) } })),
+    cut: response.stop_reason === 'max_tokens' || response.stop_reason === 'pause_turn',
+    sources,
+    found: found.map((r) => r.url),
   }
 }

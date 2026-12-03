@@ -35,6 +35,8 @@ The meeting documents listed as available are the ones you can reach; you read o
 When a meeting document is included, base meeting tasks on its action items and decisions, say which meeting you read, and do not propose tasks that already exist.
 Your memory is the <brain> section: notes the team approved. Use it, and name the notes you relied on as [[Title]]. If it disagrees with the live workspace data, trust the workspace data and say so.
 When the person asks you to remember something, or the conversation or meeting holds a lasting fact worth keeping (a decision, a client preference, who owns what), call remember. Use an existing note title to add to that note, link related notes as [[Title]], and never include passwords or keys. Nothing is saved until the person approves it.
+You can also offer documents (propose_docs) and scheduled automations (propose_automations).
+Be a colleague, not only an answerer: when you notice a risk or a useful next step, say it in one short line and offer to do it.
 You cannot edit or delete anything.`
 
 const TOOL = {
@@ -112,6 +114,48 @@ function readNotes(calls) {
   }).filter((n) => str(n?.title).trim() && str(n?.content).trim()).slice(0, 10)
     .map((n) => ({ title: str(n.title), kind: str(n.kind), content: str(n.content) }))
 }
+
+const object = (properties) => ({ type: 'object', additionalProperties: false, required: Object.keys(properties), properties })
+const listTool = (name, description, key, properties) => ({ type: 'function', function: { name, description, parameters: object({ [key]: { type: 'array', items: object(properties) } }) } })
+
+const DOC_TOOL = listTool('propose_docs', 'Suggest documents (plans, reports, drafts, proposals, copy) for the person to review. Each is saved to Docs only if they approve it.', 'docs', {
+  title: { type: 'string' },
+  content: { type: 'string', description: 'the full document in plain text' },
+})
+const AUTOMATION_TOOL = listTool('propose_automations', 'Suggest something for Donna to do on a schedule. It runs at 8:00 AM Philippine time, only after the person turns it on. It can only read and report; it cannot change anything.', 'automations', {
+  title: { type: 'string' },
+  instruction: { type: 'string', description: 'exactly what to do on each run, written so it works without this conversation' },
+  frequency: { type: 'string', enum: ['daily', 'weekdays', 'weekly'] },
+  weekday: { type: 'integer', description: '0 Sunday to 6 Saturday; used only when weekly, otherwise 1' },
+  research: { type: 'boolean', description: 'true if each run needs to search the web' },
+})
+
+// What each way of working asks of Donna.
+const MODES = {
+  plan: 'Mode: Plan. Turn the request into a clear plan: goal, steps in order with owners and dates where known, risks, and the first thing to do today. Offer the steps as tasks with propose_tasks.',
+  research: 'Mode: Research. Use web_search to find current information before answering. Say what you found, what it means for this team, and how sure you are. Do not put client names, people, passwords or other private workspace details into search queries unless the person asked you to look them up.',
+  analyze: 'Mode: Analyze. Study the workspace data: what is happening, the numbers behind it, patterns, risks and bottlenecks, then ranked recommendations. Only state what the data supports.',
+  create: 'Mode: Create. Produce the finished piece the person asked for. Offer documents with propose_docs, writing the whole thing, not an outline.',
+  automate: 'Mode: Automate. Work out what should happen on a schedule and offer it with propose_automations. Be honest that automations only read and report at 8:00 AM Philippine time; they cannot send email or change data.',
+}
+
+function readList(calls, tool, key) {
+  return (calls || []).filter((c) => c.function?.name === tool.function.name).flatMap((c) => {
+    try {
+      const list = JSON.parse(c.function.arguments)[key]
+      return Array.isArray(list) ? list : []
+    } catch { return [] }
+  })
+}
+const text = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
+const readDocs = (calls) => readList(calls, DOC_TOOL, 'docs').map((d) => ({ title: text(d?.title, 200), content: text(d?.content, 60000) })).filter((d) => d.title && d.content).slice(0, 5)
+const readAutomations = (calls) => readList(calls, AUTOMATION_TOOL, 'automations').map((a) => ({
+  title: text(a?.title, 120),
+  instruction: text(a?.instruction, 2000),
+  frequency: ['daily', 'weekdays', 'weekly'].includes(a?.frequency) ? a.frequency : 'daily',
+  weekday: Number.isInteger(a?.weekday) && a.weekday >= 0 && a.weekday <= 6 ? a.weekday : 1,
+  research: a?.research === true,
+})).filter((a) => a.title && a.instruction).slice(0, 5)
 
 // Not every model sticks to the schema, so tool input is checked before it reaches the page.
 function readTasks(calls, sources) {
@@ -235,16 +279,22 @@ async function handle({ request, env }) {
     const brain = brainContext(stored.data || [], `${messages.filter((m) => m.role === 'user').slice(-3).map((m) => m.content).join('\n')}\n${meeting?.text || ''}`)
     context += brain.text
 
+    const mode = Object.hasOwn(MODES, body.mode) ? body.mode : null
+    if (mode === 'research' && !env.ANTHROPIC_API_KEY) return json({ error: 'Research needs the Claude API. Add ANTHROPIC_API_KEY in Cloudflare.' }, 424)
+    if (mode) context += `\n<current_mode>${MODES[mode]}</current_mode>`
+    const tools = [TOOL, MEMORY_TOOL, DOC_TOOL, AUTOMATION_TOOL]
     const ask = env.ANTHROPIC_API_KEY
-      ? await askClaude(env, { system: SYSTEM, context, messages, tools: [TOOL, MEMORY_TOOL] })
-      : await askCompatible(env, context, messages)
+      ? await askClaude(env, { system: SYSTEM, context, messages, tools, search: mode === 'research' })
+      : await askCompatible(env, context, messages, tools)
     if (ask instanceof Response) return ask
 
     const { reply, cut } = ask
     // A cut-off tool call is incomplete, so nothing is offered from it.
-    const tasks = cut ? [] : readTasks(ask.calls, `${context}\n${messages.map((m) => m.content).join('\n')}`)
+    const tasks = cut ? [] : readTasks(ask.calls, `${context}\n${messages.map((m) => m.content).join('\n')}\n${(ask.found || []).join('\n')}`)
+    const docs = cut ? [] : readDocs(ask.calls)
+    const automations = cut ? [] : readAutomations(ask.calls)
     const memories = cut ? [] : readNotes(ask.calls)
-    return json({ reply: cut ? `${reply}\n\n_The answer was cut off. Try asking for less at once._` : reply, tasks, memories, recalled: brain.titles, meeting: meeting && { url: `https://docs.google.com/document/d/${meeting.id}/edit`, name: meeting.name, date: meeting.date, cut: meeting.cut, note: meeting.note } })
+    return json({ reply: cut ? `${reply}\n\n_The answer was cut off. Try asking for less at once._` : reply, tasks, memories, docs, automations, sources: ask.sources || [], recalled: brain.titles, meeting: meeting && { url: `https://docs.google.com/document/d/${meeting.id}/edit`, name: meeting.name, date: meeting.date, cut: meeting.cut, note: meeting.note } })
   } catch (error) {
     console.error('ai', error)
     if (error instanceof ClaudeError) return json({ error: error.message }, error.status)
@@ -279,7 +329,7 @@ function keepAlive(work) {
 }
 
 // Returns { reply, calls, cut }, or a ready error Response.
-async function askCompatible(env, context, messages) {
+async function askCompatible(env, context, messages, tools) {
   const base = (env.AI_BASE_URL || BASE_URL).replace(/\/+$/, '')
   const openRouter = new URL(base).hostname === 'openrouter.ai'
   const payload = JSON.stringify({
@@ -288,7 +338,7 @@ async function askCompatible(env, context, messages) {
       // Unless explicitly allowed, only use providers that do not keep or train on the data.
       ...(openRouter && env.AI_ALLOW_DATA_COLLECTION !== 'true' ? { provider: { data_collection: 'deny' } } : {}),
       messages: [{ role: 'system', content: `${SYSTEM}\n\n${context}` }, ...messages],
-      tools: [TOOL, MEMORY_TOOL],
+      tools,
     })
   // A limit on all attempts together, so the person eventually gets a readable message.
   const signal = AbortSignal.timeout(240000)

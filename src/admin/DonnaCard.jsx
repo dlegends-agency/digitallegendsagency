@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { renderMarkdown, PROSE } from './markdown'
-import { field, card, btnGhost, Icon, ErrorNote, fmtDateTime } from './ui'
+import Orb from './Orb'
+import { field, card, btnGhost, ErrorNote, fmtDateTime } from './ui'
 
 // Philippine time (UTC+8), the same day the 8 AM report uses.
 const manila = () => new Date(Date.now() + 8 * 3600e3).toISOString()
@@ -48,7 +49,7 @@ export default function DonnaCard({ userId, navigate }) {
   return (
     <section className={`${card} p-5 md:p-6`}>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="flex items-center gap-2 text-xl font-bold tracking-[-0.03em]"><Icon name="spark" />Donna<span className="text-sm font-normal text-snow/45">Your report for today</span></h2>
+        <h2 className="flex items-center gap-2 text-xl font-bold tracking-[-0.03em]"><Orb state={busy ? 'thinking' : 'idle'} size={64} className="-my-3 -ml-3" />Donna<span className="text-sm font-normal text-snow/45">Your report for today</span></h2>
         <div className="flex gap-2">
           {brief && <button onClick={() => setOpen(!open)} aria-expanded={open} className={`${btnGhost} px-4 py-2 text-sm`}>{open ? 'Hide' : 'Show'}</button>}
           <button onClick={generate} disabled={busy} className={`${btnGhost} px-4 py-2 text-sm`}>{busy ? 'Writing...' : brief ? 'Update' : 'Get my report'}</button>

@@ -19,16 +19,16 @@ export async function askClaude(env, { system, context, messages, tools }) {
   const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY.trim() })
   let response
   try {
-    response = await client.beta.messages.create({
+    response = await client.beta.messages.stream({
       model,
-      max_tokens: 16000,
+      max_tokens: 32000,
       output_config: { effort: 'medium' },
       ...(HAS_FALLBACK.test(model) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } : {}),
       system: [{ type: 'text', text: system }, { type: 'text', text: context, cache_control: { type: 'ephemeral' } }],
       tools: tools.map(({ function: f }) => ({ name: f.name, description: f.description, strict: true, input_schema: f.parameters })),
       messages,
-    // Give up before Cloudflare does, retries included.
-    }, { signal: AbortSignal.timeout(85000) })
+    // A limit on everything, retries included. Streaming allows long answers; only the finished one is used.
+    }, { signal: AbortSignal.timeout(280000) }).finalMessage()
   } catch (error) {
     console.error('claude', error)
     if (error instanceof Anthropic.AuthenticationError) throw new ClaudeError('The Claude API key was rejected. Check ANTHROPIC_API_KEY in Cloudflare.')

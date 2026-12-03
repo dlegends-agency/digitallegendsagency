@@ -112,6 +112,7 @@ export async function meetingDoc(env, { linkedId, question = '', today, maxChars
   if (wanted && !sameDay.length) notes.push(`No meeting document dated ${wanted} was found. This is the newest one instead.`)
   if (unshared.length) notes.push(share.trim())
   return {
+    id: doc.id,
     name: doc.name,
     date: doc.date,
     text: text.length > maxChars ? `${text.slice(0, maxChars)}\n[the rest of the document did not fit]` : text,

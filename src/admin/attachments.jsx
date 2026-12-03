@@ -47,11 +47,25 @@ export async function addVideos(ids, { taskId, authorId }) {
   return { rows: await withUrls(data || []), error }
 }
 
-// Adds a link to each row: YouTube for videos, a temporary signed link for files (the bucket is private).
+// Web links are rows too: the address is the rest of the path after "link/<task>/".
+const LINK = 'text/uri-list'
+const isLink = (f) => f.mime === LINK
+const isStored = (f) => !isVideo(f) && !isLink(f)
+const address = (f) => f.path.split('/').slice(2).join('/')
+
+export async function addLinks(links, { taskId, authorId }) {
+  if (!links.length) return { error: null }
+  const unique = [...new Map(links.map((l) => [l.url, l])).values()]
+  const { error } = await supabase.from('task_files')
+    .insert(unique.map((l) => ({ task_id: taskId, name: (l.label || l.url).slice(0, 300), path: `link/${taskId}/${l.url}`, mime: LINK, author_id: authorId })))
+  return { error }
+}
+
+// Adds a link to each row: YouTube for videos, the address for web links, a temporary signed link for files (the bucket is private).
 async function withUrls(rows) {
-  const stored = rows.filter((r) => !isVideo(r))
+  const stored = rows.filter(isStored)
   const { data } = stored.length ? await supabase.storage.from(BUCKET).createSignedUrls(stored.map((r) => r.path), 3600) : {}
-  return rows.map((r) => ({ ...r, url: isVideo(r) ? watch(videoId(r)) : data?.find((d) => d.path === r.path)?.signedUrl }))
+  return rows.map((r) => ({ ...r, url: isVideo(r) ? watch(videoId(r)) : isLink(r) ? (/^https?:\/\//i.test(address(r)) ? address(r) : undefined) : data?.find((d) => d.path === r.path)?.signedUrl }))
 }
 
 export async function loadFiles(taskId) {
@@ -76,7 +90,7 @@ export async function uploadFiles(files, { taskId, commentId = null, authorId })
 }
 
 export async function removeStored(files) {
-  const paths = files.filter((f) => !isVideo(f)).map((f) => f.path)
+  const paths = files.filter((f) => !f.mime || isStored(f)).map((f) => f.path)
   if (paths.length) await supabase.storage.from(BUCKET).remove(paths)
 }
 
@@ -123,8 +137,8 @@ export function FileList({ files, onRemove }) {
           <a href={f.url} target="_blank" rel="noreferrer" className="flex min-w-0 items-center gap-3 hover:text-pink">
             {f.mime?.startsWith('image/') && f.url
               ? <img src={f.url} alt="" className="h-12 w-12 shrink-0 rounded-lg object-cover" />
-              : <span className="grid h-12 w-12 shrink-0 place-items-center rounded-lg bg-white/10 text-[10px] font-bold uppercase">{ext(f.name).slice(0, 4)}</span>}
-            <span className="min-w-0"><span className="block max-w-48 truncate font-semibold">{f.name}</span><span className="text-xs text-snow/45">{fmtSize(f.size || 0)}</span></span>
+              : <span className="grid h-12 w-12 shrink-0 place-items-center rounded-lg bg-white/10 text-[10px] font-bold uppercase">{isLink(f) ? 'link' : ext(f.name).slice(0, 4)}</span>}
+            <span className="min-w-0"><span className="block max-w-48 truncate font-semibold">{f.name}</span><span className="block max-w-48 truncate text-xs text-snow/45">{isLink(f) ? address(f).replace(/^https?:\/\//i, '') : fmtSize(f.size || 0)}</span></span>
           </a>
           {onRemove && <button type="button" onClick={() => onRemove(f)} aria-label={`Delete ${f.name}`} className="shrink-0 p-1 text-snow/35 hover:text-pink"><Icon name="trash" className="h-4 w-4" /></button>}
         </li>

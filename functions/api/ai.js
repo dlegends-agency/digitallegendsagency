@@ -12,7 +12,7 @@ import { brainContext, clean } from '../_brain.js'
 import { askClaude, ClaudeError } from '../_claude.js'
 import { aboutMe, teamProfiles, isOn } from '../_me.js'
 import { memory, MEMORY_SEARCH_TOOLS } from '../_memory.js'
-import { VIEW_RULES, VIEW_TOOL, readViews } from '../_views.js'
+import { viewRules, VIEW_TOOL, readViews } from '../_views.js'
 
 const MODEL = 'openrouter/free'
 const BASE_URL = 'https://openrouter.ai/api/v1'
@@ -329,7 +329,7 @@ async function handle({ request, env }) {
     if (body.spoken === true) context += `\n<spoken_reply>${SPOKEN}</spoken_reply>`
     const tools = [TOOL, MEMORY_TOOL, DOC_TOOL, AUTOMATION_TOOL, UPDATE_TOOL, VIEW_TOOL]
     const ask = env.ANTHROPIC_API_KEY
-      ? await askClaude(env, { system: `${SYSTEM}\n${MEMORY_RULES}\n${VIEW_RULES}`, context, messages, tools: [...tools, ...MEMORY_SEARCH_TOOLS], search: mode === 'research', memory: recall })
+      ? await askClaude(env, { system: `${SYSTEM}\n${MEMORY_RULES}\n${viewRules()}`, context, messages, tools: [...tools, ...MEMORY_SEARCH_TOOLS], search: mode === 'research', memory: recall })
       : await askCompatible(env, context, messages, tools)
     if (ask instanceof Response) return ask
 
@@ -386,7 +386,7 @@ async function askCompatible(env, context, messages, tools) {
       max_tokens: 16000,
       // Unless explicitly allowed, only use providers that do not keep or train on the data.
       ...(openRouter && env.AI_ALLOW_DATA_COLLECTION !== 'true' ? { provider: { data_collection: 'deny' } } : {}),
-      messages: [{ role: 'system', content: `${SYSTEM}\n${VIEW_RULES}\n\n${context}` }, ...messages],
+      messages: [{ role: 'system', content: `${SYSTEM}\n${viewRules()}\n\n${context}` }, ...messages],
       tools,
     })
   // A limit on all attempts together, so the person eventually gets a readable message.

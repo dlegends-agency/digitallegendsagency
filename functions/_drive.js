@@ -2,6 +2,8 @@
 // Cloudflare settings: GOOGLE_SERVICE_ACCOUNT (secret, the whole JSON key file) and MEETINGS_FOLDER_ID
 // (one or more folder IDs or links, separated by commas).
 // Each folder must be shared with the service account's email address as Viewer.
+import { clean } from './_brain.js'
+
 const SCOPE = 'https://www.googleapis.com/auth/drive.readonly'
 const FILES = 'https://www.googleapis.com/drive/v3/files'
 const DOC = 'application/vnd.google-apps.document'
@@ -45,7 +47,7 @@ async function google(token, url) {
 }
 
 const list = async (token, q) => {
-  const params = new URLSearchParams({ q, orderBy: 'createdTime desc', pageSize: '100', fields: 'files(id,name,mimeType,createdTime,shortcutDetails)', supportsAllDrives: 'true', includeItemsFromAllDrives: 'true' })
+  const params = new URLSearchParams({ q, orderBy: 'createdTime desc', pageSize: '100', fields: 'files(id,name,mimeType,createdTime,modifiedTime,shortcutDetails)', supportsAllDrives: 'true', includeItemsFromAllDrives: 'true' })
   return (await (await google(token, `${FILES}?${params}`)).json()).files || []
 }
 
@@ -84,19 +86,57 @@ async function meetingList(token, roots) {
   const found = await list(token, `(${folders.map((id) => `'${id}' in parents`).join(' or ')}) and (mimeType = '${DOC}' or mimeType = '${SHORTCUT}') and trashed = false`)
   const docs = found
     // Meet often files notes as a shortcut to the document.
-    .map((f) => (f.mimeType === SHORTCUT ? (f.shortcutDetails?.targetMimeType === DOC ? { ...f, id: f.shortcutDetails.targetId } : null) : f))
+    .map((f) => (f.mimeType === SHORTCUT ? (f.shortcutDetails?.targetMimeType === DOC ? { ...f, id: f.shortcutDetails.targetId, shortcut: true } : null) : f))
     .filter(Boolean)
-    .map((f) => ({ id: f.id, name: f.name, created: f.createdTime, date: dateIn(f.name) || f.createdTime?.slice(0, 10) }))
+    .map((f) => ({ id: f.id, name: f.name, created: f.createdTime, modified: f.modifiedTime, shortcut: f.shortcut, date: dateIn(f.name) || f.createdTime?.slice(0, 10) }))
   const unique = [...new Map(docs.map((d) => [d.id, d])).values()]
   unique.sort((a, b) => b.date.localeCompare(a.date) || b.created.localeCompare(a.created))
   return { docs: unique, unshared }
 }
 
-// The meeting to read: the one linked, else the one matching a date in the question, else the newest.
-export async function meetingDoc(env, { linkedId, question = '', today, maxChars = 60000 } = {}) {
+const rootsOf = (env) => {
   if (!env.GOOGLE_SERVICE_ACCOUNT || !env.MEETINGS_FOLDER_ID) throw new DriveError('Meetings are not connected yet. Add GOOGLE_SERVICE_ACCOUNT and MEETINGS_FOLDER_ID in Cloudflare, then redeploy.')
   const roots = env.MEETINGS_FOLDER_ID.split(/[\s,;]+/).filter(Boolean).map((x) => x.match(/folders\/([\w-]+)/)?.[1] || x).slice(0, 5)
   if (!roots.every((id) => /^[\w-]+$/.test(id))) throw new DriveError('MEETINGS_FOLDER_ID should be folder IDs or folder links, separated by commas.')
+  return roots
+}
+
+// Is the saved copy of a meeting out of date? Notes reached through a shortcut do not report their own
+// changes, so recent ones are read again twice a day.
+export function needsSync(doc, saved, now = Date.now()) {
+  if (!saved) return true
+  const at = Date.parse(saved)
+  if (!doc.shortcut) return Date.parse(doc.modified) > at
+  return now - at > 12 * 3600e3 && now - Date.parse(doc.created) < 7 * 864e5
+}
+
+// Copies new or changed meeting notes into the database, a few per call to stay within Cloudflare's limits.
+export async function syncMeetings(env, db, batch = 8) {
+  const roots = rootsOf(env)
+  const { token, email } = await accessToken(env)
+  const { docs, unshared } = await meetingList(token, roots)
+  const saved = await db.from('meeting_notes').select('drive_id,synced_at')
+  if (saved.error) throw new DriveError('Meeting memory is not set up yet. Run supabase/add-memory.sql in the Supabase SQL Editor.')
+  const when = new Map(saved.data.map((m) => [m.drive_id, m.synced_at]))
+  const pending = docs.filter((d) => needsSync(d, when.get(d.id)))
+  let added = 0
+  for (const doc of pending.slice(0, batch)) {
+    try {
+      const text = await (await google(token, `${FILES}/${doc.id}/export?mimeType=text/plain`)).text()
+      const { error } = await db.from('meeting_notes').upsert({ drive_id: doc.id, name: doc.name.slice(0, 400), meeting_date: doc.date, content: clean(text).slice(0, 250000), synced_at: new Date().toISOString() })
+      if (error) throw new Error(error.message)
+      added++
+    } catch (error) {
+      console.error('sync', doc.id, error)
+    }
+  }
+  const note = unshared.length ? `Some folders are not shared with ${email}.` : ''
+  return { added, remaining: pending.length - added, total: docs.length, note }
+}
+
+// The meeting to read: the one linked, else the one matching a date in the question, else the newest.
+export async function meetingDoc(env, { linkedId, question = '', today, maxChars = 60000 } = {}) {
+  const roots = rootsOf(env)
   const { token, email } = await accessToken(env)
   const { docs, unshared } = await meetingList(token, roots)
   const share = unshared.length ? ` These folders are not shared with ${email}: ${unshared.map((id) => `…${id.slice(-6)}`).join(', ')}.` : ''

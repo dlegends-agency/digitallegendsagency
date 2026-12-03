@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import BrainGalaxy from './BrainGalaxy'
+import MemoryStatus from './MemoryStatus'
 import { KINDS, LINK, linksIn, brainError } from './memory'
 import { field, label, card, btnWhite, btnGhost, Icon, ErrorNote, PageHeader, fmtDateTime } from './ui'
 
@@ -98,6 +99,7 @@ export default function Brain() {
   const [kind, setKind] = useState('all')
   const [error, setError] = useState('')
   const [view, setView] = useState(() => { try { return localStorage.getItem('dl_brain_view') === 'list' ? 'list' : 'galaxy' } catch { return 'galaxy' } })
+  const [synced, setSynced] = useState(0)
   const chooseView = (v) => { setView(v); try { localStorage.setItem('dl_brain_view', v) } catch { /* not remembered */ } }
 
   useEffect(() => {
@@ -120,12 +122,13 @@ export default function Brain() {
         {!open && <button onClick={() => setOpen(blank())} className={btnWhite}><Icon name="plus" className="h-4 w-4" />New note</button>}
       </PageHeader>
       <ErrorNote error={error} />
+      {!open && <MemoryStatus onSynced={() => setSynced((n) => n + 1)} />}
       {open ? (
         <Editor key={open.id || open.title || 'new'} note={open} notes={notes || []} onClose={() => setOpen(null)} onOpen={openTitle}
           onSaved={(n) => { setNotes((list) => [n, ...(list || []).filter((x) => x.id !== n.id)]); setOpen(n) }}
           onDeleted={(id) => { setNotes((list) => list.filter((x) => x.id !== id)); setOpen(null) }} />
       ) : view === 'galaxy' ? (
-        notes === null ? <p className="text-snow/55">Loading...</p> : <BrainGalaxy notes={notes} onOpenNote={setOpen} onNewNote={openTitle} />
+        notes === null ? <p className="text-snow/55">Loading...</p> : <BrainGalaxy key={synced} notes={notes} onOpenNote={setOpen} onNewNote={openTitle} />
       ) : (
         <>
           <div className="mb-4 flex flex-wrap gap-3">

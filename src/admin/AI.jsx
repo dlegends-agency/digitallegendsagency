@@ -5,6 +5,7 @@ import { assigneeColumns, AssigneePicker } from './assignees'
 import { useTeam } from './data'
 import { remember, brainError } from './memory'
 import { useChats } from './chats'
+import { syncQuietly } from './memorySync'
 import Orb from './Orb'
 import { useVoice } from './voice'
 import { suggestions } from './suggest'
@@ -210,7 +211,7 @@ export default function AI({ me }) {
   const [showHistory, setShowHistory] = useState(false)
   const [asking, setAsking] = useState(null) // the question waiting for an answer
   const [input, setInput] = useState('')
-  const [includeDocs, setIncludeDocs] = useState(false)
+  useEffect(() => { syncQuietly() }, [])
   const [includeMeeting, setIncludeMeeting] = useState(false)
   const [projects, setProjects] = useState([])
   const { team } = useTeam()
@@ -242,7 +243,6 @@ export default function AI({ me }) {
         headers: { 'content-type': 'application/json', authorization: `Bearer ${data.session?.access_token || ''}` },
         body: JSON.stringify({
           today: todayStr(),
-          includeDocs,
           includeMeeting: meeting,
           mode: using,
           spoken: spoken || voice.voiceOn,
@@ -376,7 +376,7 @@ export default function AI({ me }) {
               {m.docs?.length > 0 && <DocProposals docs={m.docs} me={me} done={m.savedDocs} onDone={(n) => chats.mark(chatId, i, 'savedDocs', n)} />}
               {m.automations?.length > 0 && <AutomationProposals automations={m.automations} done={m.turnedOn} onDone={(n) => chats.mark(chatId, i, 'turnedOn', n)} />}
               <Sources sources={m.sources} />
-              {m.recalled?.length > 0 && <p className="mt-2 text-xs text-snow/40">Brain notes read: {m.recalled.slice(0, 8).join(', ')}{m.recalled.length > 8 ? ` and ${m.recalled.length - 8} more` : ''}</p>}
+              {m.recalled?.length > 0 && <p className="mt-2 text-xs text-snow/40">Read from memory: {m.recalled.slice(0, 8).join(', ')}{m.recalled.length > 8 ? ` and ${m.recalled.length - 8} more` : ''}</p>}
             </div>
           )))}
         {asking?.chatId === chatId && (
@@ -397,12 +397,11 @@ export default function AI({ me }) {
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); ask(input) } }}
           className={`${field} resize-y border-transparent bg-transparent`} />
         <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
-          <label className="flex items-center gap-2 text-sm text-snow/60"><input type="checkbox" checked={includeDocs} onChange={(e) => setIncludeDocs(e.target.checked)} className="accent-pink" />Include team docs</label>
           <label className="mr-auto flex items-center gap-2 text-sm text-snow/60"><input type="checkbox" checked={includeMeeting} onChange={(e) => setIncludeMeeting(e.target.checked)} className="accent-pink" />Include latest meeting</label>
           <button disabled={busy || !input.trim()} className="pill-white rounded-full px-5 py-2 text-sm font-semibold disabled:opacity-50">Ask</button>
         </div>
       </form>
-      <p className="mt-2 text-xs text-snow/40">Your question, your own recent activity, workspace tasks, brain notes and any meeting you include are sent to an external AI service. Voice uses your browser’s speech service. Donna can be wrong, so check before approving anything.</p>
+      <p className="mt-2 text-xs text-snow/40">Your question and the parts of the company memory Donna reads (tasks, projects, shared docs, meetings, notes and your own chats) are sent to an external AI service. Voice uses your browser’s speech service. Donna can be wrong, so check before approving anything.</p>
 
       {!talking && (
         <div className="mt-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">

@@ -14,10 +14,10 @@ export class ClaudeError extends Error {
   }
 }
 
-export async function askClaude(env, { system, context, messages, tools = [], search = false, maxTokens = 32000, effort = 'medium', timeout = 280000 }) {
+export async function askClaude(env, { system, context, messages, tools = [], search = false, memory = null, maxTokens = 32000, effort = 'medium', timeout = 280000 }) {
   const model = env.CLAUDE_MODEL?.trim() || MODEL
   const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY.trim() })
-  const asked = tools.map(({ function: f }) => ({ name: f.name, description: f.description, strict: true, input_schema: f.parameters }))
+  const asked = tools.map(({ function: f }) => ({ name: f.name, description: f.description, ...(f.loose ? {} : { strict: true }), input_schema: f.parameters }))
   // Web search runs on Anthropic's side. Smaller older models only have the basic version.
   if (search) asked.push({ type: /haiku/.test(model) ? 'web_search_20250305' : 'web_search_20260209', name: 'web_search', max_uses: 5 })
   const turns = [...messages]
@@ -26,7 +26,8 @@ export async function askClaude(env, { system, context, messages, tools = [], se
   try {
     // A limit on everything, retries and search rounds included.
     const signal = AbortSignal.timeout(timeout)
-    for (let round = 0; round < 4; round++) {
+    const rounds = memory ? 8 : 4
+    for (let round = 0; round < rounds; round++) {
       // Streaming allows long answers; only the finished one is used.
       response = await client.beta.messages.stream({
         model,
@@ -37,7 +38,15 @@ export async function askClaude(env, { system, context, messages, tools = [], se
         ...(asked.length ? { tools: asked } : {}),
         messages: turns,
       }, { signal }).finalMessage()
-      content.push(...response.content)
+      const calls = response.content.filter((b) => b.type === 'tool_use')
+      const looking = memory && response.stop_reason === 'tool_use' && calls.some((b) => memory.names.includes(b.name))
+      // Remarks made on the way to looking something up are not part of the answer.
+      content.push(...(looking && calls.every((b) => memory.names.includes(b.name)) ? response.content.filter((b) => b.type !== 'text') : response.content))
+      if (looking) {
+        const results = await Promise.all(calls.map(async (b) => ({ type: 'tool_result', tool_use_id: b.id, content: memory.names.includes(b.name) ? await memory.run(b.name, b.input) : 'Noted. The person will be asked to approve it.' })))
+        turns.push({ role: 'assistant', content: response.content }, { role: 'user', content: results })
+        continue
+      }
       // A long search pauses; sending the reply back lets it carry on.
       if (response.stop_reason !== 'pause_turn') break
       turns.push({ role: 'assistant', content: response.content })
@@ -63,6 +72,7 @@ export async function askClaude(env, { system, context, messages, tools = [], se
     // Same shape as the other provider, so tool input is checked by the same code.
     calls: content.filter((b) => b.type === 'tool_use').map((b) => ({ function: { name: b.name, arguments: JSON.stringify(b.input) } })),
     cut: response.stop_reason === 'max_tokens' || response.stop_reason === 'pause_turn',
+    unfinished: !!memory && response.stop_reason === 'tool_use' && response.content.some((b) => b.type === 'tool_use' && memory.names.includes(b.name)),
     sources,
     found: found.map((r) => r.url),
   }

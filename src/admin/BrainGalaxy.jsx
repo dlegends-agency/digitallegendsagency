@@ -10,7 +10,7 @@ const statusName = Object.fromEntries(STATUSES.map(([k, l]) => [k, l]))
 
 // The memory as a galaxy, with filters and a panel about the star you click.
 export default function BrainGalaxy({ notes, onOpenNote, onNewNote }) {
-  const [work, setWork] = useState({ projects: [], tasks: [] })
+  const [work, setWork] = useState({ projects: [], tasks: [], docs: [], meetings: [] })
   const [includeWork, setIncludeWork] = useState(true)
   const [hidden, setHidden] = useState(() => new Set())
   const [q, setQ] = useState('')
@@ -19,9 +19,15 @@ export default function BrainGalaxy({ notes, onOpenNote, onNewNote }) {
   const { team } = useTeam()
 
   useEffect(() => {
-    Promise.all([supabase.from('projects').select('id,name,description,due_date'), supabase.from('tasks').select('*').limit(1000)]).then(([p, t]) => {
+    Promise.all([
+      supabase.from('projects').select('id,name,description,due_date'),
+      supabase.from('tasks').select('*').limit(1000),
+      supabase.from('docs').select('id,title').eq('is_private', false).is('archived_at', null).limit(200),
+      supabase.from('meeting_notes').select('drive_id,name,meeting_date,content').order('meeting_date', { ascending: false }).limit(40),
+    ]).then(([p, t, d, m]) => {
       if (p.error || t.error) setError((p.error || t.error).message)
-      setWork({ projects: p.data || [], tasks: t.data || [] })
+      // Docs and meetings may not be set up yet; the map works without them.
+      setWork({ projects: p.data || [], tasks: t.data || [], docs: d.data || [], meetings: m.data || [] })
     })
   }, [])
 
@@ -60,9 +66,12 @@ export default function BrainGalaxy({ notes, onOpenNote, onNewNote }) {
             {node.note && <p className="mt-2 max-h-56 overflow-y-auto whitespace-pre-wrap break-words text-sm text-snow/70">{node.note.body.replace(LINK, (_, t, a) => a || t) || 'This note is empty.'}</p>}
             {node.task && <p className="mt-2 text-sm text-snow/70">{statusName[node.task.status]} · {node.task.priority} priority{node.task.due_date ? ` · Due ${fmtDate(node.task.due_date)}` : ''}</p>}
             {!node.note && node.project?.description && <p className="mt-2 line-clamp-6 text-sm text-snow/70">{node.project.description}</p>}
+            {node.meeting && <><p className="mt-1 text-xs text-snow/45">{node.meeting.meeting_date}</p><p className="mt-2 max-h-56 overflow-y-auto whitespace-pre-wrap break-words text-sm text-snow/70">{node.meeting.content?.slice(0, 2000)}</p></>}
             {node.type === 'missing' && <p className="mt-2 text-sm text-snow/60">A note links to this, but nobody has written it yet.</p>}
             <div className="mt-3 flex flex-wrap gap-2">
               {node.note && <button onClick={() => onOpenNote(node.note)} className={`${btnWhite} !px-4 !py-2 text-sm`}>Open note</button>}
+              {node.doc && <a href={`#/docs/${node.doc.id}`} className={`${btnWhite} !px-4 !py-2 text-sm`}>Open doc</a>}
+              {node.meeting && <a href={`https://docs.google.com/document/d/${node.meeting.drive_id}/edit`} target="_blank" rel="noreferrer noopener" className={`${btnWhite} !px-4 !py-2 text-sm`}>Open in Drive</a>}
               {node.type === 'missing' && <button onClick={() => onNewNote(node.label)} className={`${btnWhite} !px-4 !py-2 text-sm`}>Write this note</button>}
               {(node.project || node.task?.project_id) && <a href={`#/projects/${node.project?.id || node.task.project_id}`} className={`${btnGhost} !px-4 !py-2 text-sm`}>Open project</a>}
             </div>

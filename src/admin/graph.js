@@ -9,6 +9,7 @@ export const TYPES = {
   meeting: ['Meeting', '#a78bfa'],
   note: ['Note', '#e5e7eb'],
   task: ['Task', '#22d3ee'],
+  doc: ['Document', '#fb923c'],
   missing: ['Not written yet', '#6b7280'],
 }
 
@@ -17,7 +18,7 @@ const mentions = (text, name) => name && name.length >= 4 && new RegExp(`(^|[^\\
 
 // Notes and their [[links]]; with work included, also projects, tasks and people, joined by who and what
 // they belong to and by being named in a note.
-export function buildGraph({ notes = [], projects = [], tasks = [], team = [] }, includeWork) {
+export function buildGraph({ notes = [], projects = [], tasks = [], team = [], docs = [], meetings = [] }, includeWork) {
   const nodes = []
   const links = []
   const byId = new Map()
@@ -53,6 +54,15 @@ export function buildGraph({ notes = [], projects = [], tasks = [], team = [] },
       const id = add({ id: `t:${t.id}`, type: 'task', label: t.title, task: t, dim: t.status === 'done' }).id
       if (projectNode.has(t.project_id)) join(id, projectNode.get(t.project_id))
       for (const who of t.assignee_ids?.length ? t.assignee_ids : [t.assignee_id]) if (personNode.has(who)) join(id, personNode.get(who))
+    }
+    const written = [
+      ...docs.map((d) => ({ node: add({ id: `d:${d.id}`, type: 'doc', label: d.title, doc: d }), text: d.title })),
+      ...meetings.map((m) => ({ node: add({ id: `g:${m.drive_id}`, type: 'meeting', label: m.name, meeting: m }), text: `${m.name}\n${m.content || ''}` })),
+    ]
+    for (const { node, text } of written) {
+      const lower = text.toLowerCase()
+      for (const p of projects) if (mentions(lower, p.name)) join(node.id, projectNode.get(p.id))
+      for (const m of team) if (mentions(lower, m.full_name)) join(node.id, personNode.get(m.user_id))
     }
     for (const n of notes) {
       const text = `${n.title}\n${n.body}`.toLowerCase()

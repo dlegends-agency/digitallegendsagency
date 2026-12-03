@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
+import BrainGalaxy from './BrainGalaxy'
 import { KINDS, LINK, linksIn, brainError } from './memory'
 import { field, label, card, btnWhite, btnGhost, Icon, ErrorNote, PageHeader, fmtDateTime } from './ui'
 
@@ -96,6 +97,8 @@ export default function Brain() {
   const [q, setQ] = useState('')
   const [kind, setKind] = useState('all')
   const [error, setError] = useState('')
+  const [view, setView] = useState(() => { try { return localStorage.getItem('dl_brain_view') === 'list' ? 'list' : 'galaxy' } catch { return 'galaxy' } })
+  const chooseView = (v) => { setView(v); try { localStorage.setItem('dl_brain_view', v) } catch { /* not remembered */ } }
 
   useEffect(() => {
     supabase.from('brain_notes').select('*').order('updated_at', { ascending: false }).then(({ data, error }) => {
@@ -110,8 +113,9 @@ export default function Brain() {
   const shown = (notes || []).filter((n) => (kind === 'all' || n.kind === kind) && (!needle || `${n.title} ${n.body}`.toLowerCase().includes(needle)))
 
   return (
-    <div className="mx-auto max-w-4xl">
+    <div className={!open && view === 'galaxy' ? 'w-full' : 'mx-auto max-w-4xl'}>
       <PageHeader title="Brain" sub="What Donna remembers. Edit or delete anything that is wrong.">
+        {!open && <div className="glass flex rounded-full p-1 text-sm font-semibold" role="group" aria-label="View">{[['galaxy', 'Galaxy'], ['list', 'List']].map(([v, l]) => <button key={v} onClick={() => chooseView(v)} aria-pressed={view === v} className={`rounded-full px-4 py-1.5 ${view === v ? 'bg-snow text-ink' : 'text-snow/65'}`}>{l}</button>)}</div>}
         {notes?.length > 0 && <button onClick={() => download(notes)} className={btnGhost}>Export Markdown</button>}
         {!open && <button onClick={() => setOpen(blank())} className={btnWhite}><Icon name="plus" className="h-4 w-4" />New note</button>}
       </PageHeader>
@@ -120,6 +124,8 @@ export default function Brain() {
         <Editor key={open.id || open.title || 'new'} note={open} notes={notes || []} onClose={() => setOpen(null)} onOpen={openTitle}
           onSaved={(n) => { setNotes((list) => [n, ...(list || []).filter((x) => x.id !== n.id)]); setOpen(n) }}
           onDeleted={(id) => { setNotes((list) => list.filter((x) => x.id !== id)); setOpen(null) }} />
+      ) : view === 'galaxy' ? (
+        notes === null ? <p className="text-snow/55">Loading...</p> : <BrainGalaxy notes={notes} onOpenNote={setOpen} onNewNote={openTitle} />
       ) : (
         <>
           <div className="mb-4 flex flex-wrap gap-3">

@@ -54,7 +54,7 @@ export function TaskUpdates({ updates, me, team, done, onDone }) {
     if (changes.assignees) {
       const ids = changes.assignees.map((n) => team.find((m) => matches(m, n))?.user_id)
       if (ids.some((id) => !id)) return `Not applied: "${changes.assignees.join(', ')}" includes a name that is not on the team.`
-      Object.assign(row, assigneeColumns([...new Set(ids)], team, true))
+      Object.assign(row, assigneeColumns([...new Set(ids)].slice(0, 1), team, true))
     }
     if (Object.keys(row).length) {
       const { data, error } = await supabase.from('tasks').update(row).eq('id', task_id).select('id')

@@ -14,7 +14,7 @@ import { checkFiles, uploadFiles, addLinks, FileButton } from './attachments'
 import { field, card, btnGhost, ErrorNote, todayStr, fmtDate, fmtDateTime, Icon, PRIORITY } from './ui'
 
 const IDEAS = [
-  ['Latest meeting', 'Read the latest meeting document, summarise it, and propose tasks with a project and assignees for each.', true],
+  ['Latest meeting', 'Read the latest meeting document, summarise it, and propose tasks with a project and one assignee for each.', true],
   ['Daily recap', 'Summarise what is in progress and what was finished recently.'],
   ['What is overdue?', 'List overdue tasks and who is on each one.'],
   ['Plan my day', 'Look at the open tasks and suggest what the team should do first today.'],
@@ -77,7 +77,7 @@ function Proposals({ tasks, me, team, projects, meeting, created = [], onCreated
   const [edits, setEdits] = useState({})
   const [warnings, setWarnings] = useState({})
   const [status, setStatus] = useState(() => Object.fromEntries(created.map((i) => [i, 'done']))) // index -> 'saving' | 'done' | error message
-  const idsFor = (names) => [...new Set((names || []).map((n) => team.find((m) => sameName(m, n))?.user_id).filter(Boolean))]
+  const idsFor = (names) => [...new Set((names || []).map((n) => team.find((m) => sameName(m, n))?.user_id).filter(Boolean))].slice(0, 1) // one owner per task
   const get = (t, i) => ({
     project_id: projects.some((p) => p.id === t.project_id) ? t.project_id : '',
     assignees: idsFor(t.assignees),

@@ -201,7 +201,7 @@ export function NewTaskModal({ defaults = {}, projects, team, me, onClose, onSav
           <label className={label}>Due date<input name="due_date" type="date" defaultValue={defaults.due_date || ''} className={sel} /></label>
         </div>
         <div>
-          <p className={label}>Assign to <span className="font-normal normal-case tracking-normal">(pick one or more)</span></p>
+          <p className={label}>Assign to <span className="font-normal normal-case tracking-normal">(pick one)</span></p>
           <AssigneePicker value={assignees} team={team} me={me} onChange={setAssignees} />
         </div>
         <div>

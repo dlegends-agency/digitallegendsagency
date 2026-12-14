@@ -298,7 +298,7 @@ export default function TaskDetail({ task, projects, team, me, isSuper, onClose,
                 <select value={t.status} onChange={(e) => save({ status: e.target.value })} className={`${ctl} pl-9`}>{STATUSES.map(([k, l]) => <option key={k} value={k} className="bg-ink">{l}</option>)}</select>
               </div>
             </Prop>
-            <Prop name="Assignees">
+            <Prop name="Assignee">
               <AssigneePicker value={assigneeIds(t)} people={peopleOf(t, team)} team={team} me={me} onChange={assign} />
               {!isAssigned(t, me.id) && <button onClick={() => assign([...assigneeIds(t), me.id])} className="mt-2 text-xs text-snow/55 underline decoration-white/20 underline-offset-4 hover:text-snow">Assign to me</button>}
             </Prop>

@@ -73,7 +73,7 @@ const TOOL = {
               priority: { type: 'string', enum: ['low', 'medium', 'high'] },
               due_date: { type: 'string', description: 'YYYY-MM-DD, or an empty string for none' },
               project_id: { type: 'string', description: 'id of a project from the workspace data, or an empty string for none' },
-              assignees: { type: 'array', items: { type: 'string' }, description: 'names exactly as listed in the workspace team, or empty' },
+              assignees: { type: 'array', items: { type: 'string' }, description: 'exactly one name as listed in the workspace team (a task has a single assignee), or empty' },
             },
           },
         },
@@ -141,7 +141,7 @@ const UPDATE_TOOL = listTool('propose_updates', 'Suggest changes to existing tas
   status: { type: 'string', enum: ['', 'open', 'in_progress', 'blocked', 'done'], description: 'new status, or empty to leave it' },
   priority: { type: 'string', enum: ['', 'low', 'medium', 'high'], description: 'new priority, or empty' },
   due_date: { type: 'string', description: 'new date YYYY-MM-DD, or empty' },
-  assignees: { type: 'array', items: { type: 'string' }, description: 'the full new list of names, or empty to leave it' },
+  assignees: { type: 'array', items: { type: 'string' }, description: 'the one new assignee, exactly as listed in the team, or empty to leave it' },
   comment: { type: 'string', description: 'a comment to add, or empty' },
   reason: { type: 'string', description: 'why, in one sentence' },
 })
@@ -192,7 +192,7 @@ export function readUpdates(calls, { tasks, names }, user, role) {
     if (['open', 'in_progress', 'blocked', 'done'].includes(u.status) && u.status !== task.status) changes.status = u.status
     if (['low', 'medium', 'high'].includes(u.priority) && u.priority !== task.priority) changes.priority = u.priority
     if (/^\d{4}-\d{2}-\d{2}$/.test(u.due_date) && u.due_date !== task.due_date) changes.due_date = u.due_date
-    const next = (Array.isArray(u.assignees) ? u.assignees : []).filter((n) => typeof n === 'string' && n.trim())
+    const next = (Array.isArray(u.assignees) ? u.assignees : []).filter((n) => typeof n === 'string' && n.trim()).slice(0, 1)
     if (next.length && next.slice().sort().join() !== who.slice().sort().join()) changes.assignees = next
     if (text(u.comment, 5000)) changes.comment = text(u.comment, 5000)
     if (Object.keys(changes).length) out.push({ task_id: task.id, title: task.title, reason: text(u.reason, 300), current: { status: task.status, priority: task.priority, due_date: task.due_date, assignees: who }, changes })
@@ -209,7 +209,7 @@ function readTasks(calls, sources) {
       return Array.isArray(list) ? list : []
     } catch { return [] }
   }).filter((t) => str(t?.title).trim()).slice(0, 30)
-    .map((t) => ({ title: str(t.title), description: str(t.description), priority: str(t.priority), due_date: str(t.due_date), project_id: str(t.project_id), assignees: (Array.isArray(t.assignees) ? t.assignees : []).map(str).filter(Boolean),
+    .map((t) => ({ title: str(t.title), description: str(t.description), priority: str(t.priority), due_date: str(t.due_date), project_id: str(t.project_id), assignees: (Array.isArray(t.assignees) ? t.assignees : []).map(str).filter(Boolean).slice(0, 1),
       checklist: (Array.isArray(t.checklist) ? t.checklist : []).map((x) => str(x).trim().slice(0, 300)).filter(Boolean).slice(0, 20),
       // Only addresses that really appear in what was read, so a made-up one cannot slip in.
       links: (Array.isArray(t.links) ? t.links : []).map((l) => ({ label: str(l?.label).trim().slice(0, 200), url: str(l?.url).trim() }))

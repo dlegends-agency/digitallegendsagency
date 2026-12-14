@@ -34,9 +34,10 @@ export const assigneeNames = (people) => people.map(nameOf).join(', ')
 export function AssigneePicker({ value, team, me, onChange, people = [] }) {
   // Keep people who left the team visible so they can be removed.
   const options = [...team, ...people.filter((p) => value.includes(p.user_id) && !team.some((m) => m.user_id === p.user_id))]
-  const toggle = (id) => onChange(value.includes(id) ? value.filter((x) => x !== id) : [...value, id])
+  // A task has one owner: picking someone replaces the current person, and picking them again clears it.
+  const toggle = (id) => onChange(value.length === 1 && value[0] === id ? [] : [id])
   return (
-    <div className="mt-2 flex flex-wrap gap-2 normal-case tracking-normal" role="group" aria-label="Assignees">
+    <div className="mt-2 flex flex-wrap gap-2 normal-case tracking-normal" role="group" aria-label="Assigned to">
       {options.map((m) => {
         const on = value.includes(m.user_id)
         return (

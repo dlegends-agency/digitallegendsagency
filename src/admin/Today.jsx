@@ -3,8 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { supabase } from '../lib/supabase'
 import QuickLog from './QuickLog'
 import { TimerButton, useTimer, useElapsed, fmtClock } from './timer'
-import { card, fmtDate, isOverdue, todayStr, dayKey, Bar, Avatar, ErrorNote, Icon, PRIORITY } from './ui'
-import { useCategories, COLORS } from './data'
+import { card, fmtDate, isOverdue, todayStr, dayKey, Bar, Avatar, ErrorNote, Icon, Modal, PRIORITY } from './ui'
 import { isAssigned } from './assignees'
 import DonnaCard from './DonnaCard'
 import TodayCalendar from './TodayCalendar'
@@ -172,7 +171,7 @@ function Hero({ user, m, navigate, onRefresh, spin }) {
   const actions = [
     ['New task', 'plus', () => navigate('#/projects?new=task')], ['New project', 'folder', () => navigate('#/projects?new=project')],
     ['Write post', 'pen', () => navigate('#/blog/new')], ['Add resource', 'book', () => navigate('#/resources/new')],
-    ['Log time', 'clock', () => document.getElementById('log-time')?.scrollIntoView({ behavior: 'smooth', block: 'center' })],
+    ['Log time', 'clock', () => window.dispatchEvent(new CustomEvent('dl:log-time'))],
   ]
   const Strong = ({ children, tone }) => <strong className={`font-semibold ${tone || 'text-snow'}`}>{children}</strong>
 
@@ -205,6 +204,19 @@ function Hero({ user, m, navigate, onRefresh, spin }) {
       </div>
       {timer?.timer && <TrackingStrip timer={timer} />}
     </motion.section>
+  )
+}
+
+function TrackingStrip({ timer }) {
+  const ms = useElapsed(timer.timer.started_at)
+  return (
+    <div className="relative mt-6 flex flex-wrap items-center gap-4 rounded-2xl border border-pink/40 bg-pink/10 px-5 py-3">
+      <span className="relative flex h-2.5 w-2.5"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-pink opacity-70" /><span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-pink" /></span>
+      <span className="text-xs font-semibold uppercase tracking-[0.16em] text-pink">Tracking now</span>
+      <span className="min-w-0 flex-1 truncate font-semibold">{timer.timer.task_title}</span>
+      <span className="font-mono text-lg font-semibold tabular-nums">{fmtClock(ms)}</span>
+      <button onClick={timer.stop} disabled={timer.busy} className="pill-white flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold disabled:opacity-60"><Icon name="stop" className="h-3.5 w-3.5" />Stop</button>
+    </div>
   )
 }
 
@@ -258,12 +270,18 @@ function TaskPanel({ title, sub, list, loading, gone, complete, navigate, empty,
 
 /* ---------------- page ---------------- */
 export default function Today({ user, navigate, isSuper }) {
-  const cats = useCategories()
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
   const [updated, setUpdated] = useState(null)
   const [spin, setSpin] = useState(false)
   const [gone, setGone] = useState({})
+  const [logging, setLogging] = useState(false)
+  // "Log time" buttons on this page open the time logger in a window.
+  useEffect(() => {
+    const open = () => setLogging(true)
+    window.addEventListener('dl:log-time', open)
+    return () => window.removeEventListener('dl:log-time', open)
+  }, [])
 
   const load = useCallback(async () => {
     setSpin(true)
@@ -356,25 +374,15 @@ export default function Today({ user, navigate, isSuper }) {
     const { error } = await supabase.from('tasks').update({ status: 'done', completed_at: new Date().toISOString() }).eq('id', t.id)
     if (error) { setError(error.message); setGone((g) => ({ ...g, [t.id]: false })) }
   }
-  async function markContacted(l) {
-    setData((d) => ({ ...d, leads: d.leads.map((x) => (x.id === l.id ? { ...x, status: 'contacted' } : x)) }))
-    const { error } = await supabase.from('leads').update({ status: 'contacted' }).eq('id', l.id)
-    if (error) { setError(error.message); load() }
-  }
 
   const loading = !m
   const container = { hidden: {}, show: { transition: { staggerChildren: 0.07 } } }
-  const maxDay = m ? Math.max(1, ...m.week.map((x) => x.v?.total || 0)) : 1
-  const colorOf = (name) => COLORS[cats.categories.find((c) => c.name === name)?.color] || 'bg-snow/50'
-
-  const groups = m ? [
-    ['Overdue', m.overdueList, 'text-pink'], ['Due today', m.dueTodayList, 'text-amber-300'], ['In progress', m.inProgressList, 'text-violet'],
-  ].filter(([, list]) => list.length) : []
 
   return (
     <motion.div variants={container} initial="hidden" animate="show" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-12">
       <div className="xl:col-span-12"><Hero user={user} m={m} navigate={navigate} onRefresh={load} spin={spin} /></div>
       {error && <div className="xl:col-span-12"><ErrorNote error={error} /></div>}
+      {logging && <Modal title="Log time" wide onClose={() => setLogging(false)}><QuickLog compact /></Modal>}
       <div className="xl:col-span-12"><StatCards tasks={data?.tasks} user={user} navigate={navigate} /></div>
       <div className="min-w-0 xl:col-span-8"><MyDay m={m} navigate={navigate} /></div>
       <div className="min-w-0 xl:col-span-4"><TodaysMeetings /></div>
@@ -391,76 +399,8 @@ export default function Today({ user, navigate, isSuper }) {
       <TaskPanel title="Your priorities" sub="Overdue, due today and high priority, most urgent first" list={m?.priorityList} loading={loading} gone={gone} complete={complete} navigate={navigate} empty="You're all clear. Nothing overdue, due today or marked high priority." className="xl:col-span-6" />
       <TaskPanel title="Close out" sub="Started or blocked: finish them and close them out" list={m?.closeList} loading={loading} gone={gone} complete={complete} navigate={navigate} empty="Nothing in progress. Start a task from your board." className="xl:col-span-6" seeAll />
 
-      <div className="xl:col-span-5" id="log-time"><motion.div variants={{ hidden: { opacity: 0, y: 18 }, show: { opacity: 1, y: 0, transition: { duration: 0.6, ease } } }}><QuickLog compact /></motion.div></div>
 
-      <Panel className="xl:col-span-5" title="Your week" sub={loading ? '' : `${fmtMin(m.weekTotal)} logged so far`} action={<button onClick={() => navigate('#/insights')} className="text-sm text-snow/55 hover:text-snow">Insights</button>}>
-        {loading ? <Skel className="h-44" /> : (
-          <div>
-            <div className="flex h-44 items-end gap-2.5">
-              {m.week.map(({ d, v }, i) => {
-                const isToday = d === today()
-                const total = v?.total || 0
-                const entries = v ? Object.entries(v.byCat).sort((a, b) => b[1] - a[1]) : []
-                return (
-                  <div key={d} className="flex h-full flex-1 flex-col justify-end" title={`${d}: ${total ? fmtMin(total) : 'nothing logged'}`}>
-                    <motion.div initial={{ height: 0 }} animate={{ height: `${total ? Math.max(6, (total / maxDay) * 100) : 0}%` }} transition={{ duration: 0.9, delay: 0.2 + i * 0.05, ease }}
-                      className={`flex flex-col-reverse overflow-hidden rounded-lg ${isToday ? 'ring-2 ring-snow/70' : ''}`}>
-                      {entries.map(([c, mins]) => <div key={c} className={colorOf(c)} style={{ height: `${(mins / total) * 100}%` }} />)}
-                    </motion.div>
-                    {!total && <div className="h-1.5 rounded-full bg-white/[0.06]" />}
-                  </div>
-                )
-              })}
-            </div>
-            <div className="mt-2 flex gap-2.5 text-center text-[11px] text-snow/45">
-              {m.week.map(({ d }) => <span key={d} className={`flex-1 ${d === today() ? 'font-semibold text-snow' : ''}`}>{parse(d).toLocaleDateString('en-GB', { weekday: 'short' })}</span>)}
-            </div>
-          </div>
-        )}
-      </Panel>
-
-      <Panel className="xl:col-span-7" title="Website funnel" sub="Last 30 days, counted by visit" action={<button onClick={() => navigate('#/analytics')} className="text-sm text-snow/55 hover:text-snow">Analytics</button>}>
-        {loading ? <div className="grid grid-cols-[minmax(0,1fr)] gap-3"><Skel className="h-10" /><Skel className="h-10" /><Skel className="h-10" /></div> : (
-          <ul className="grid grid-cols-[minmax(0,1fr)] gap-3">
-            {m.funnel.map(([name, n], i) => {
-              const top = m.funnel[0][1] || 1
-              const prev = i ? m.funnel[i - 1][1] : null
-              return (
-                <li key={name}>
-                  <div className="mb-1.5 flex items-baseline justify-between text-sm">
-                    <span className="text-snow/80">{name}</span>
-                    <span className="flex items-baseline gap-2"><span className="font-semibold tabular-nums">{n}</span>
-                      {prev ? <span className="text-xs text-snow/40">{prev ? `${Math.round((n / prev) * 100)}% of previous step` : ''}</span> : <span className="text-xs text-snow/40">100%</span>}</span>
-                  </div>
-                  <div className="h-2.5 overflow-hidden rounded-full bg-white/[0.06]">
-                    <motion.div initial={{ width: 0 }} animate={{ width: `${(n / top) * 100}%` }} transition={{ duration: 1, delay: 0.2 + i * 0.1, ease }} className="h-full rounded-full bg-gradient-to-r from-sky via-violet to-pink" />
-                  </div>
-                </li>
-              )
-            })}
-            {!m.funnel[0][1] && <li className="text-sm text-snow/50">No visits recorded yet. Your own visits are excluded by default.</li>}
-          </ul>
-        )}
-      </Panel>
-
-      <Panel className="xl:col-span-5" title="Recent enquiries" sub={loading ? '' : `${m.newLeads} new`} action={<button onClick={() => navigate('#/enquiries')} className="text-sm text-snow/55 hover:text-snow">Open inbox</button>}>
-        {loading ? <div className="grid grid-cols-[minmax(0,1fr)] gap-3"><Skel className="h-14" /><Skel className="h-14" /></div> : !data.leads.length ? <p className="text-sm text-snow/50">No enquiries yet. Messages from your contact form will appear here.</p> : (
-          <ul className="grid grid-cols-[minmax(0,1fr)] gap-2">
-            {data.leads.slice(0, 5).map((l) => (
-              <li key={l.id} className="flex items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.03] px-3 py-2.5">
-                <Avatar person={{ email: l.email, full_name: l.name }} size="h-9 w-9" text="text-sm" />
-                <button onClick={() => navigate('#/enquiries')} className="min-w-0 flex-1 text-left">
-                  <span className="flex items-center gap-2"><span className="truncate font-semibold">{l.name}</span>{l.status === 'new' && <span className="rounded-full bg-pink/20 px-2 py-0.5 text-[10px] font-bold uppercase text-pink">New</span>}</span>
-                  <span className="block truncate text-xs text-snow/45">{l.message || l.email} · {ago(l.created_at)}</span>
-                </button>
-                {l.status === 'new' && <button onClick={() => markContacted(l)} title="Mark as contacted" className="rounded-full border border-white/15 px-3 py-1.5 text-xs font-semibold text-snow/70 hover:border-white/40 hover:text-snow">Contacted</button>}
-              </li>
-            ))}
-          </ul>
-        )}
-      </Panel>
-
-      <Panel className="xl:col-span-4" title="Projects" sub="Progress and deadlines" action={<button onClick={() => navigate('#/projects')} className="text-sm text-snow/55 hover:text-snow">All</button>}>
+      <Panel className="xl:col-span-7" title="Projects" sub="Progress and deadlines" action={<button onClick={() => navigate('#/projects')} className="text-sm text-snow/55 hover:text-snow">All</button>}>
         {loading ? <div className="grid grid-cols-[minmax(0,1fr)] gap-4"><Skel className="h-10" /><Skel className="h-10" /></div> : !data.projects.length ? <p className="text-sm text-snow/50">No projects yet. Use the New project button to start one.</p> : (
           <ul className="grid grid-cols-[minmax(0,1fr)] gap-4">
             {data.projects.slice(0, 5).map((p) => {
@@ -481,7 +421,7 @@ export default function Today({ user, navigate, isSuper }) {
         )}
       </Panel>
 
-      <Panel className="xl:col-span-3" title="Coming up" sub="Next 7 days, whole team">
+      <Panel className="xl:col-span-5" title="Coming up" sub="Next 7 days, whole team">
         {loading ? <div className="grid grid-cols-[minmax(0,1fr)] gap-3"><Skel className="h-10" /><Skel className="h-10" /></div> : !m.upcomingList.length ? <p className="text-sm text-snow/50">No deadlines in the next week.</p> : (
           <ul className="grid grid-cols-[minmax(0,1fr)] gap-3">
             {m.upcomingList.slice(0, 6).map((t) => (

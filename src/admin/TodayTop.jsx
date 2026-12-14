@@ -131,7 +131,7 @@ export function MyDay({ m, navigate }) {
       <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-4 text-sm">
         <p className="text-snow/60">Logged this week <strong className="ml-1 text-base text-snow">{m ? fmtMin(m.weekTotal) : '...'}</strong></p>
         <div className="flex gap-2">
-          <button onClick={() => document.getElementById('log-time')?.scrollIntoView({ behavior: 'smooth', block: 'center' })} className="pill-white rounded-full px-4 py-2 text-sm font-semibold">+ Log time</button>
+          <button onClick={() => window.dispatchEvent(new CustomEvent('dl:log-time'))} className="pill-white rounded-full px-4 py-2 text-sm font-semibold">+ Log time</button>
           <button onClick={() => navigate('#/insights')} className={`${btnGhost} !px-4 !py-2 text-sm`}>Open timesheet</button>
         </div>
       </div>

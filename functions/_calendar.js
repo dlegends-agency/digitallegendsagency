@@ -48,9 +48,12 @@ export async function syncCalendar(env, db, userId, calendarId) {
     const params = new URLSearchParams({ timeMin: from.toISOString(), timeMax: to.toISOString(), singleEvents: 'true', orderBy: 'startTime', maxResults: '250', ...(page ? { pageToken: page } : {}) })
     const res = await fetch(`${API}/${encodeURIComponent(calendarId)}/events?${params}`, { headers: { authorization: `Bearer ${token}` } })
     if (!res.ok) {
-      console.error('calendar', res.status, (await res.text()).slice(0, 300))
+      const raw = (await res.text()).slice(0, 600)
+      console.error('calendar', res.status, raw)
+      let why = ''
+      try { const e = JSON.parse(raw).error; why = [e?.errors?.[0]?.reason, e?.message].filter(Boolean).join(': ') } catch { /* keep the generic message */ }
       if (res.status === 404) throw new DriveError(`Google cannot find ${calendarId}, or it is not shared with ${robot}. In Google Calendar, open that calendar's settings, choose "Share with specific people", and add ${robot} with "See all event details".`)
-      if (res.status === 403) throw new DriveError(`Google refused access to ${calendarId}. Check that the Google Calendar API is turned on in the Google Cloud project, and that the calendar is shared with ${robot}.`)
+      if (res.status === 403) throw new DriveError(`Google refused access to ${calendarId}${why ? ` (${why.slice(0, 220)})` : ''}. If it says the API is disabled, turn on the Google Calendar API in the Google Cloud project. Otherwise share the calendar with ${robot} using "See all event details".`)
       throw new DriveError(`Google Calendar returned an error (${res.status}).`)
     }
     const body = await res.json()

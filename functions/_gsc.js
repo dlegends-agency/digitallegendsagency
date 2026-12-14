@@ -13,8 +13,8 @@ async function call(token, url, body) {
   const raw = (await res.text()).slice(0, 500)
   console.error('gsc', res.status, raw)
   let why = ''
-  try { why = JSON.parse(raw).error?.message || '' } catch { /* keep generic */ }
-  if (res.status === 403 && /not been used|disabled/i.test(why)) throw new DriveError('The Google Search Console API is not turned on. Enable it in the Google Cloud project (APIs & Services > Library > Google Search Console API).')
+  try { const e = JSON.parse(raw).error; why = [e?.errors?.[0]?.reason, e?.message, e?.details?.[0]?.reason].filter(Boolean).join(' / ') } catch { why = raw.slice(0, 160) }
+  if (res.status === 403 && /not been used|disabled|SERVICE_DISABLED/i.test(why)) throw new DriveError('The Google Search Console API is not turned on. Enable it in the Google Cloud project (APIs & Services > Library > Google Search Console API).')
   throw new DriveError(`Search Console returned an error (${res.status})${why ? `: ${why.slice(0, 200)}` : ''}.`)
 }
 

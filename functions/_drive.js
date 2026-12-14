@@ -79,16 +79,18 @@ async function meetingList(token, roots) {
     // Drive answers an unshared folder's listing with nothing, so each folder is checked first.
     const res = await fetch(`${FILES}/${id}?fields=id&supportsAllDrives=true`, { headers: { authorization: `Bearer ${token}` } })
     if (!res.ok) { unshared.push(id); continue }
-    const subs = await list(token, `'${id}' in parents and mimeType = '${FOLDER}' and trashed = false`)
-    folders.push(id, ...subs.slice(0, 15).map((f) => f.id))
+    // The folder, its subfolders, and their subfolders (Meet and Drive often nest notes by month or by meeting).
+    const level1 = (await list(token, `'${id}' in parents and mimeType = '${FOLDER}' and trashed = false`)).slice(0, 40).map((f) => f.id)
+    const level2 = level1.length ? (await list(token, `(${level1.map((x) => `'${x}' in parents`).join(' or ')}) and mimeType = '${FOLDER}' and trashed = false`)).slice(0, 40).map((f) => f.id) : []
+    folders.push(id, ...level1, ...level2)
   }
   if (!folders.length) return { docs: [], unshared }
-  const found = await list(token, `(${folders.map((id) => `'${id}' in parents`).join(' or ')}) and (mimeType = '${DOC}' or mimeType = '${SHORTCUT}') and trashed = false`)
+  const found = (await Promise.all(Array.from({ length: Math.ceil(folders.length / 25) }, (_, i) => list(token, `(${folders.slice(i * 25, i * 25 + 25).map((id) => `'${id}' in parents`).join(' or ')}) and (mimeType = '${DOC}' or mimeType = '${SHORTCUT}') and trashed = false`)))).flat()
   const docs = found
     // Meet often files notes as a shortcut to the document.
     .map((f) => (f.mimeType === SHORTCUT ? (f.shortcutDetails?.targetMimeType === DOC ? { ...f, id: f.shortcutDetails.targetId, shortcut: true } : null) : f))
     .filter(Boolean)
-    .map((f) => ({ id: f.id, name: f.name, created: f.createdTime, modified: f.modifiedTime, shortcut: f.shortcut, date: dateIn(f.name) || f.createdTime?.slice(0, 10) }))
+    .map((f) => ({ id: f.id, name: f.name, created: f.createdTime, modified: f.modifiedTime, shortcut: f.shortcut, date: dateIn(f.name, f.createdTime?.slice(0, 10)) || f.createdTime?.slice(0, 10) }))
   const unique = [...new Map(docs.map((d) => [d.id, d])).values()]
   unique.sort((a, b) => b.date.localeCompare(a.date) || b.created.localeCompare(a.created))
   return { docs: unique, unshared }
@@ -96,7 +98,7 @@ async function meetingList(token, roots) {
 
 const rootsOf = (env) => {
   if (!env.GOOGLE_SERVICE_ACCOUNT || !env.MEETINGS_FOLDER_ID) throw new DriveError('Meetings are not connected yet. Add GOOGLE_SERVICE_ACCOUNT and MEETINGS_FOLDER_ID in Cloudflare, then redeploy.')
-  const roots = env.MEETINGS_FOLDER_ID.split(/[\s,;]+/).filter(Boolean).map((x) => x.match(/folders\/([\w-]+)/)?.[1] || x).slice(0, 5)
+  const roots = env.MEETINGS_FOLDER_ID.split(/[\s,;]+/).filter(Boolean).map((x) => x.match(/folders\/([\w-]+)/)?.[1] || x).slice(0, 8)
   if (!roots.every((id) => /^[\w-]+$/.test(id))) throw new DriveError('MEETINGS_FOLDER_ID should be folder IDs or folder links, separated by commas.')
   return roots
 }

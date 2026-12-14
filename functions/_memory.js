@@ -67,7 +67,7 @@ export function extract(text, query, size = 600) {
 }
 
 // Runs Donna's memory tools for one request and remembers what she opened.
-export function memory(db) {
+export function memory(db, blocked = new Set()) {
   const used = new Set()
   const setup = (m) => (/donna_search|meeting_notes|schema cache|PGRST/i.test(m) ? 'The memory search is not set up yet. Tell the person to run supabase/add-memory.sql.' : 'The memory could not be read.')
   return {
@@ -77,7 +77,8 @@ export function memory(db) {
       try {
         if (name === 'search_memory') {
           const query = String(input.query || '').slice(0, 300)
-          const found = await must(db.rpc('donna_search', { q: query, only_kind: KINDS.includes(input.kind) ? input.kind : 'all', max_results: 12 }))
+          if (blocked.has(input.kind)) return `Items of this kind are not shared with this assistant.`
+          const found = (await must(db.rpc('donna_search', { q: query, only_kind: KINDS.includes(input.kind) ? input.kind : 'all', max_results: blocked.size ? 24 : 12 }))).filter((f) => !blocked.has(f.kind)).slice(0, 12)
           if (!found.length) return 'Nothing matched. Try other words.'
           const items = new Map()
           await Promise.all([...new Set(found.map((f) => f.kind))].map(async (kind) => {
@@ -85,6 +86,7 @@ export function memory(db) {
           }))
           return found.map((f) => { const item = items.get(`${f.kind}:${f.id}`); return item && `[${f.kind} id=${f.id}] ${item.title}\n${extract(item.text, query)}` }).filter(Boolean).join('\n\n')
         }
+        if (blocked.has(input.kind)) return 'Items of this kind are not shared with this assistant.'
         const [item] = await load(db, input.kind, [String(input.id)])
         if (!item) return 'That item was not found.'
         used.add(item.title)

@@ -13,10 +13,10 @@ import { askClaude, ClaudeError } from '../_claude.js'
 import { aboutMe, teamProfiles, isOn } from '../_me.js'
 import { memory, MEMORY_SEARCH_TOOLS } from '../_memory.js'
 import { viewRules, VIEW_TOOL, readViews } from '../_views.js'
+import { compatSettings, stripThinking } from '../_compat.js'
 
-const MODEL = 'openrouter/free'
-const BASE_URL = 'https://openrouter.ai/api/v1'
 const MAX_TASKS = 300
+const MAX_TASKS_SMALL = 120 // other models often have much smaller context windows
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } })
 
@@ -217,6 +217,7 @@ function readTasks(calls, sources) {
 
 // Passwords and keys are never sent to the model.
 async function workspace(env, db, today) {
+  const limit = env.ANTHROPIC_API_KEY ? MAX_TASKS : MAX_TASKS_SMALL
   const [projects, tasks, team] = await Promise.all([
     db.from('projects').select('*'),
     db.from('tasks').select('*').order('created_at', { ascending: false }).limit(1000),
@@ -236,7 +237,7 @@ async function workspace(env, db, today) {
       return { name: name.get(m.user_id), access: m.role === 'super_admin' ? 'super admin' : 'admin', job_title: p?.job_title, responsibilities: p?.responsibilities }
     }),
     projects: projects.data.map((p) => ({ id: p.id, name: p.name, status: p.status, due_date: p.due_date, description: p.description ? clean(p.description).slice(0, 400) : undefined })),
-    tasks: ordered.slice(0, MAX_TASKS).map((t) => ({
+    tasks: ordered.slice(0, limit).map((t) => ({
       id: t.id,
       title: t.title,
       status: t.status,
@@ -245,10 +246,10 @@ async function workspace(env, db, today) {
       completed_at: t.completed_at,
       project_id: t.project_id,
       assignees: (t.assignee_ids?.length ? t.assignee_ids : [t.assignee_id]).map((id) => name.get(id)).filter(Boolean),
-      description: t.description ? clean(t.description).slice(0, 300) : undefined,
+      description: t.description ? clean(t.description).slice(0, env.ANTHROPIC_API_KEY ? 300 : 120) : undefined,
     })),
   }
-  if (ordered.length > MAX_TASKS) data.note = `Only ${MAX_TASKS} of ${ordered.length} tasks are listed.`
+  if (ordered.length > limit) data.note = `Only ${limit} of ${ordered.length} tasks are listed.`
 
   let out = `<workspace_data>\n${JSON.stringify(data)}\n</workspace_data>`
   return { text: out, tasks: live, projects: projects.data, names: name }
@@ -293,11 +294,15 @@ async function handle({ request, env }) {
     const today = /^\d{4}-\d{2}-\d{2}$/.test(body.today) ? body.today : new Date().toISOString().slice(0, 10)
     const space = await workspace(env, db, today)
     let context = space.text + await aboutMe(env, db, auth.user, admin.role, space, today)
+    // A free model's provider may keep what it is sent, so meetings, docs and chats stay out of its reach
+    // unless the owner says otherwise (AI_SHARE_EVERYTHING=true).
+    const heldBack = !env.ANTHROPIC_API_KEY && compatSettings(env).openRouter && env.AI_ALLOW_DATA_COLLECTION === 'true' && env.AI_SHARE_EVERYTHING !== 'true' ? new Set(['meeting', 'doc', 'chat']) : new Set()
     // A Google Docs link picks that meeting, a date picks that day's meeting, otherwise the newest is read.
     const question = messages.at(-1).content
     const linked = question.match(/docs\.google\.com\/document\/(?:u\/\d+\/)?d\/([\w-]+)/)?.[1]
     let meeting = null
-    if (body.includeMeeting === true || linked || (/meeting/i.test(question) && dateIn(question, today))) {
+    if (heldBack.has('meeting') && (body.includeMeeting === true || linked)) context += '\n<meeting_note>Meeting notes are not shared with this assistant.</meeting_note>'
+    else if (body.includeMeeting === true || linked || (/meeting/i.test(question) && dateIn(question, today))) {
       // Claude can take a much longer document than the free services.
       meeting = await meetingDoc(env, { linkedId: linked, question, today, maxChars: env.ANTHROPIC_API_KEY ? 150000 : 60000 })
       context += `\n<meeting_documents_available>\n${meeting.recent.join('\n')}\n</meeting_documents_available>`
@@ -311,15 +316,15 @@ async function handle({ request, env }) {
     context += brain.text
 
     // The memory: a catalogue of what exists, and tools to search and open any of it.
-    const recall = env.ANTHROPIC_API_KEY ? memory(db) : null
-    if (recall) {
+    const recall = memory(db, heldBack)
+    {
       const [docList, meetingNotes] = await Promise.all([
         db.from('docs').select('id,title,updated_at').eq('is_private', false).is('archived_at', null).order('updated_at', { ascending: false }).limit(150),
         db.from('meeting_notes').select('drive_id,name,meeting_date').order('meeting_date', { ascending: false }).limit(150),
       ])
       context += `\n<memory_catalogue>\n${JSON.stringify({
-        docs: (docList.data || []).map((d) => ({ id: d.id, title: clean(d.title), updated: d.updated_at?.slice(0, 10) })),
-        meetings: (meetingNotes.data || []).map((m) => ({ id: m.drive_id, name: m.name, date: m.meeting_date })),
+        docs: heldBack.has('doc') ? [] : (docList.data || []).slice(0, env.ANTHROPIC_API_KEY ? 150 : 40).map((d) => ({ id: d.id, title: clean(d.title), updated: d.updated_at?.slice(0, 10) })),
+        meetings: heldBack.has('meeting') ? [] : (meetingNotes.data || []).slice(0, env.ANTHROPIC_API_KEY ? 150 : 40).map((m) => ({ id: m.drive_id, name: m.name, date: m.meeting_date })),
       })}\n</memory_catalogue>`
     }
 
@@ -327,10 +332,13 @@ async function handle({ request, env }) {
     if (mode === 'research' && !env.ANTHROPIC_API_KEY) return json({ error: 'Research needs the Claude API. Add ANTHROPIC_API_KEY in Cloudflare.' }, 424)
     if (mode) context += `\n<current_mode>${MODES[mode]}</current_mode>`
     if (body.spoken === true) context += `\n<spoken_reply>${SPOKEN}</spoken_reply>`
-    const tools = [TOOL, MEMORY_TOOL, DOC_TOOL, AUTOMATION_TOOL, UPDATE_TOOL, VIEW_TOOL]
+    // Views need a strong model, so other services only get them when AI_VIEWS=on.
+    const views = !!env.ANTHROPIC_API_KEY || env.AI_VIEWS === 'on'
+    const tools = [TOOL, MEMORY_TOOL, DOC_TOOL, AUTOMATION_TOOL, UPDATE_TOOL, ...(views ? [VIEW_TOOL] : [])]
+    const system = `${SYSTEM}\n${MEMORY_RULES}${views ? `\n${viewRules()}` : ''}`
     const ask = env.ANTHROPIC_API_KEY
-      ? await askClaude(env, { system: `${SYSTEM}\n${MEMORY_RULES}\n${viewRules()}`, context, messages, tools: [...tools, ...MEMORY_SEARCH_TOOLS], search: mode === 'research', memory: recall })
-      : await askCompatible(env, context, messages, tools)
+      ? await askClaude(env, { system, context, messages, tools: [...tools, ...MEMORY_SEARCH_TOOLS], search: mode === 'research', memory: recall })
+      : await askCompatible(env, { system, context, messages, tools: [...tools, ...MEMORY_SEARCH_TOOLS], memory: recall })
     if (ask instanceof Response) return ask
 
     const { cut } = ask
@@ -339,11 +347,11 @@ async function handle({ request, env }) {
     const tasks = cut ? [] : readTasks(ask.calls, `${context}\n${messages.map((m) => m.content).join('\n')}\n${(ask.found || []).join('\n')}`)
     const docs = cut ? [] : readDocs(ask.calls)
     const automations = cut ? [] : readAutomations(ask.calls)
-    const views = cut ? [] : readViews(ask.calls)
+    const shown = cut ? [] : readViews(ask.calls)
     const { updates, refused } = cut ? { updates: [], refused: 0 } : readUpdates(ask.calls, space, auth.user, admin.role)
     const memories = cut ? [] : readNotes(ask.calls)
     const left = refused ? `\n\n_${refused} suggested change${refused > 1 ? 's were' : ' was'} left out: those tasks are not yours. Ask a super admin._` : ''
-    return json({ reply: (cut ? `${reply}\n\n_The answer was cut off. Try asking for less at once._` : reply) + left, tasks, memories, docs, automations, updates, views, you: { name: auth.user.user_metadata?.full_name || auth.user.email, role: admin.role }, sources: ask.sources || [], recalled: [...(recall?.used || []), ...brain.titles], meeting: meeting && { url: `https://docs.google.com/document/d/${meeting.id}/edit`, name: meeting.name, date: meeting.date, cut: meeting.cut, note: meeting.note } })
+    return json({ reply: (cut ? `${reply}\n\n_The answer was cut off. Try asking for less at once._` : reply) + left, tasks, memories, docs, automations, updates, views: shown, you: { name: auth.user.user_metadata?.full_name || auth.user.email, role: admin.role }, sources: ask.sources || [], recalled: [...(recall?.used || []), ...brain.titles], meeting: meeting && { url: `https://docs.google.com/document/d/${meeting.id}/edit`, name: meeting.name, date: meeting.date, cut: meeting.cut, note: meeting.note } })
   } catch (error) {
     console.error('ai', error)
     if (error instanceof ClaudeError) return json({ error: error.message }, error.status)
@@ -378,47 +386,58 @@ function keepAlive(work) {
 }
 
 // Returns { reply, calls, cut }, or a ready error Response.
-async function askCompatible(env, context, messages, tools) {
-  const base = (env.AI_BASE_URL || BASE_URL).replace(/\/+$/, '')
-  const openRouter = new URL(base).hostname === 'openrouter.ai'
-  const payload = JSON.stringify({
-      model: env.ASSISTANT_MODEL || MODEL,
-      max_tokens: 16000,
-      // Unless explicitly allowed, only use providers that do not keep or train on the data.
-      ...(openRouter && env.AI_ALLOW_DATA_COLLECTION !== 'true' ? { provider: { data_collection: 'deny' } } : {}),
-      messages: [{ role: 'system', content: `${SYSTEM}\n${viewRules()}\n\n${context}` }, ...messages],
-      tools,
-    })
-  // A limit on all attempts together, so the person eventually gets a readable message.
-  const signal = AbortSignal.timeout(240000)
-  let res, out, choice, status
-  // Free and shared models often fail for a moment; a second or third try usually lands on a working one.
-  for (let attempt = 1; ; attempt++) {
-    res = await fetch(`${base}/chat/completions`, {
-      method: 'POST',
-      signal,
-      headers: { authorization: `Bearer ${env.AI_API_KEY}`, 'content-type': 'application/json', ...(openRouter ? { 'x-title': 'DLA Admin' } : {}) },
-      body: payload,
-    })
-    out = await res.json().catch(() => null)
-    choice = out?.choices?.[0]
-    status = res.ok && choice && !choice.error ? 200 : Number(res.ok ? out?.error?.code || choice?.error?.code || 502 : res.status)
-    if (![500, 502, 503].includes(status) || attempt === 3) break
-  }
 
-  if (status !== 200) {
-    const failure = out?.error || choice?.error || {}
-    const raw = failure.metadata?.raw
-    const detail = [failure.metadata?.provider_name, failure.message, typeof raw === 'string' ? raw : raw && JSON.stringify(raw)]
-      .filter(Boolean).join(': ').slice(0, 300)
-    console.error('ai', status, detail)
-    const said = detail ? ` The service said: ${detail}` : ''
-    if (status === 401) return json({ error: 'The API key was rejected. Check AI_API_KEY in Cloudflare.' }, 424)
-    if (status === 402) return json({ error: 'The AI account is out of credits.' }, 424)
-    if (status === 404) return json({ error: `No provider is available for this model. Check ASSISTANT_MODEL. Free models often need AI_ALLOW_DATA_COLLECTION, which lets providers keep your data.${said}` }, 424)
-    if (status === 429) return json({ error: `The assistant is busy or over its limit. Try again in a minute.${said}` }, 429)
-    return json({ error: `The AI model failed (error ${status}). Try again, or set a different ASSISTANT_MODEL.${said}` }, 424)
+// Any OpenAI-compatible service (OpenRouter and its free models by default). Looks things up in the memory the
+// same way Claude does, then answers. Returns { reply, calls, cut }, or a ready error Response.
+async function askCompatible(env, { system, context, messages, tools, memory }) {
+  const s = compatSettings(env)
+  const small = env.AI_MAX_TOKENS ? Number(env.AI_MAX_TOKENS) : 8000
+  const signal = AbortSignal.timeout(240000)
+  const turns = [{ role: 'system', content: `${system}\n\n${context}` }, ...messages]
+  // Some services reject fields they do not know, so the internal flag is removed.
+  const plain = tools.map((t) => ({ ...t, function: Object.fromEntries(Object.entries(t.function).filter(([k]) => k !== 'loose')) }))
+  const calls = []
+  let reply = ''
+
+  for (let round = 0; round < 6; round++) {
+    const payload = JSON.stringify({ model: s.model, max_tokens: small, ...s.privacy, messages: turns, tools: plain })
+    let res, out, choice, status
+    // Free and shared models often fail for a moment; a second or third try usually lands on a working one.
+    for (let attempt = 1; ; attempt++) {
+      res = await fetch(`${s.base}/chat/completions`, { method: 'POST', signal, headers: s.headers, body: payload })
+      out = await res.json().catch(() => null)
+      choice = out?.choices?.[0]
+      status = res.ok && choice && !choice.error ? 200 : Number(res.ok ? out?.error?.code || choice?.error?.code || 502 : res.status)
+      if (![500, 502, 503].includes(status) || attempt === 3) break
+    }
+
+    if (status !== 200) {
+      const failure = out?.error || choice?.error || {}
+      const raw = failure.metadata?.raw
+      const detail = [failure.metadata?.provider_name, failure.message, typeof raw === 'string' ? raw : raw && JSON.stringify(raw)].filter(Boolean).join(': ').slice(0, 300)
+      console.error('ai', status, detail)
+      const said = detail ? ` The service said: ${detail}` : ''
+      if (status === 401) return json({ error: 'The API key was rejected. Check AI_API_KEY in Cloudflare.' }, 424)
+      if (status === 402) return json({ error: 'The AI account is out of credits.' }, 424)
+      if (status === 404 || (status === 400 && /tool/i.test(detail))) return json({ error: `This model cannot be used here: it may not support tools, or no provider is available for it. Pick another ASSISTANT_MODEL, or add AI_ALLOW_DATA_COLLECTION=true for free models.${said}` }, 424)
+      if (status === 429) return json({ error: `The free model is busy or over its limit. Wait a minute and try again.${said}` }, 429)
+      return json({ error: `The AI model failed (error ${status}). Try again, or set a different ASSISTANT_MODEL.${said}` }, 424)
+    }
+    if (choice.finish_reason === 'content_filter' || choice.message?.refusal) return json({ error: 'The assistant could not help with that request.' }, 422)
+
+    const message = choice.message || {}
+    const asked = message.tool_calls || []
+    const looking = asked.some((c) => memory.names.includes(c.function?.name))
+    reply = stripThinking(message.content)
+    calls.push(...asked.filter((c) => !memory.names.includes(c.function?.name)))
+    if (!looking) return { reply, calls, cut: choice.finish_reason === 'length' }
+
+    turns.push({ role: 'assistant', content: message.content || '', tool_calls: asked })
+    for (const c of asked) {
+      let input = {}
+      try { input = JSON.parse(c.function.arguments || '{}') } catch { /* an empty search will say so */ }
+      turns.push({ role: 'tool', tool_call_id: c.id, content: memory.names.includes(c.function.name) ? await memory.run(c.function.name, input) : 'Noted. The person will be asked to approve it.' })
+    }
   }
-  if (choice.finish_reason === 'content_filter' || choice.message?.refusal) return json({ error: 'The assistant could not help with that request.' }, 422)
-  return { reply: (choice.message?.content || '').trim(), calls: choice.message?.tool_calls, cut: choice.finish_reason === 'length' }
+  return { reply, calls, cut: false, unfinished: true }
 }

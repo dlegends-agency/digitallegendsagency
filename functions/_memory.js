@@ -1,6 +1,7 @@
 // Donna's memory: searching and reading projects, tasks, docs, meeting notes, brain notes and the person's own
 // chats. Every read uses the signed-in person's access, and password-like text is removed before Donna sees it.
 import { clean } from './_brain.js'
+import { driveSearch, driveRead, DriveError } from './_drive.js'
 
 const SECRET_COLUMN = /pass|pwd|secret|pin\b|token|api.?key|key\b|credential/i
 export function docText(doc) {
@@ -25,6 +26,11 @@ export const MEMORY_SEARCH_TOOLS = [
     kind: { type: 'string', enum: KINDS },
     id: { type: 'string' },
   }),
+]
+
+export const DRIVE_TOOLS = [
+  fn('search_drive', 'Search the Google Drive files shared with this workspace (project files, meeting notes and transcripts, sheets, slides). Returns file names and ids.', { query: { type: 'string', description: 'a few distinctive words from the file name or its text' } }),
+  fn('read_drive', 'Read one Google Drive file in full (Docs, Sheets, Slides or plain text), using an id from search_drive.', { id: { type: 'string' } }),
 ]
 
 const must = async (query) => { const { data, error } = await query; if (error) throw new Error(error.message); return data || [] }
@@ -67,14 +73,18 @@ export function extract(text, query, size = 600) {
 }
 
 // Runs Donna's memory tools for one request and remembers what she opened.
-export function memory(db, blocked = new Set()) {
+export function memory(db, blocked = new Set(), env = null) {
+  const drive = !!env?.GOOGLE_SERVICE_ACCOUNT && !blocked.has('drive')
   const used = new Set()
   const setup = (m) => (/donna_search|meeting_notes|schema cache|PGRST/i.test(m) ? 'The memory search is not set up yet. Tell the person to run supabase/add-memory.sql.' : 'The memory could not be read.')
   return {
     used,
-    names: MEMORY_SEARCH_TOOLS.map((t) => t.function.name),
+    drive,
+    names: [...MEMORY_SEARCH_TOOLS, ...(drive ? DRIVE_TOOLS : [])].map((t) => t.function.name),
     async run(name, input) {
       try {
+        if (name === 'search_drive') { const out = await driveSearch(env, input.query); return out }
+        if (name === 'read_drive') { const out = await driveRead(env, input.id); used.add(out.split('\n')[0]); return out }
         if (name === 'search_memory') {
           const query = String(input.query || '').slice(0, 300)
           if (blocked.has(input.kind)) return `Items of this kind are not shared with this assistant.`
@@ -93,6 +103,7 @@ export function memory(db, blocked = new Set()) {
         return `${item.title}\n${item.text.slice(0, 60000)}${item.text.length > 60000 ? '\n[the rest did not fit]' : ''}`
       } catch (error) {
         console.error('memory', name, error)
+        if (error instanceof DriveError) return error.message
         return setup(String(error.message))
       }
     },

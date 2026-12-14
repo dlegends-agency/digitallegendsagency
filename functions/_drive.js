@@ -163,3 +163,35 @@ export async function meetingDoc(env, { linkedId, question = '', today, maxChars
     recent: docs.slice(0, 15).map((d) => `${d.date}: ${d.name}`),
   }
 }
+
+// ---- Anything else in the Drive that has been shared with the service account (project files, folders, sheets) ----
+const SHEET = 'application/vnd.google-apps.spreadsheet'
+const SLIDES = 'application/vnd.google-apps.presentation'
+const TEXTY = /^text\//
+
+const quoted = (v) => String(v).replace(/\\/g, ' ').replace(/'/g, ' ').slice(0, 200)
+
+export async function driveSearch(env, query) {
+  if (!env.GOOGLE_SERVICE_ACCOUNT) throw new DriveError('Google Drive is not connected yet. Add GOOGLE_SERVICE_ACCOUNT in Cloudflare, then redeploy.')
+  const { token, email } = await accessToken(env)
+  const words = String(query || '').match(/[\p{L}\p{N}._-]{2,}/gu)?.slice(0, 6) || []
+  const text = words.map((w) => `fullText contains '${quoted(w)}'`).join(' and ')
+  const q = `trashed = false and mimeType != '${FOLDER}'${text ? ` and (${text})` : ''}`
+  const params = new URLSearchParams({ q, orderBy: 'modifiedTime desc', pageSize: '15', fields: 'files(id,name,mimeType,modifiedTime,owners(displayName))', supportsAllDrives: 'true', includeItemsFromAllDrives: 'true', corpora: 'allDrives' })
+  const files = (await (await google(token, `${FILES}?${params}`)).json()).files || []
+  if (!files.length) return `Nothing found. Only files and folders shared with ${email} can be searched.`
+  return files.map((f) => `[drive id=${f.id}] ${f.name} (${f.mimeType.replace('application/vnd.google-apps.', '')}, changed ${f.modifiedTime?.slice(0, 10)})`).join('\n')
+}
+
+export async function driveRead(env, id, max = 60000) {
+  if (!/^[\w-]{10,}$/.test(String(id))) throw new DriveError('That is not a Drive file id.')
+  const { token, email } = await accessToken(env)
+  const meta = await (await google(token, `${FILES}/${id}?fields=id,name,mimeType,size&supportsAllDrives=true`)).json()
+  let url
+  if (meta.mimeType === DOC || meta.mimeType === SLIDES) url = `${FILES}/${id}/export?mimeType=text/plain`
+  else if (meta.mimeType === SHEET) url = `${FILES}/${id}/export?mimeType=text/csv`
+  else if (TEXTY.test(meta.mimeType) || meta.mimeType === 'application/json') { if (Number(meta.size) > 2e6) return `${meta.name} is too large to read.`; url = `${FILES}/${id}?alt=media&supportsAllDrives=true` }
+  else return `${meta.name} is a ${meta.mimeType} file. Donna can read Google Docs, Sheets, Slides and plain text files; open this one in Drive (shared with ${email}).`
+  const text = clean(await (await google(token, url)).text())
+  return `${meta.name}\n${text.slice(0, max)}${text.length > max ? '\n[the rest did not fit]' : ''}`
+}

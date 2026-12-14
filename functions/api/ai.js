@@ -307,16 +307,17 @@ async function handle({ request, env }) {
     const question = messages.at(-1).content
     const linked = question.match(/docs\.google\.com\/document\/(?:u\/\d+\/)?d\/([\w-]+)/)?.[1]
     let meeting = null
+    let meetingContext = '' // goes last, so it is the freshest thing the model reads
     if (heldBack.has('meeting') && (body.includeMeeting === true || linked)) context += '\n<meeting_note>Meeting notes are not shared with this assistant.</meeting_note>'
     else if (body.includeMeeting === true || linked || /meeting|minutes|standup|stand-up/i.test(question)) {
       // Claude can take a much longer document than the free services.
       // "That meeting" means the one just talked about, so the recent messages (newest first) are searched for its date.
       const recent = messages.slice(-4).map((m) => String(m.content)).reverse().join('\n')
       meeting = await meetingDoc(env, { linkedId: linked, question: recent, today, maxChars: env.ANTHROPIC_API_KEY ? 150000 : 60000 })
-      context += `\n<meeting_documents_available>\n${meeting.recent.join('\n')}\n</meeting_documents_available>`
-      if (meeting.note) context += `\n<meeting_note>${meeting.note}</meeting_note>`
-      if (meeting.text.trim().length < 500) context += `\n<meeting_note>The document "${meeting.name}" has only ${meeting.text.trim().length} characters, so it is nearly empty. Google may not have finished writing the notes.</meeting_note>`
-      context += `\n<meeting_document name=${JSON.stringify(meeting.name)} date="${meeting.date}">\n${meeting.text}\n</meeting_document>`
+      meetingContext += `\n<meeting_documents_available>\n${meeting.recent.join('\n')}\n</meeting_documents_available>`
+      if (meeting.note) meetingContext += `\n<meeting_note>${meeting.note}</meeting_note>`
+      if (meeting.text.trim().length < 500) meetingContext += `\n<meeting_note>The document "${meeting.name}" has only ${meeting.text.trim().length} characters, so it is nearly empty. Google may not have finished writing the notes.</meeting_note>`
+      meetingContext += `\n<meeting_document name=${JSON.stringify(meeting.name)} date="${meeting.date}">\n${meeting.text}\n</meeting_document>`
     }
 
     // The brain is optional: before its table exists, Donna simply has no memory.
@@ -339,6 +340,7 @@ async function handle({ request, env }) {
 
     const mode = Object.hasOwn(MODES, body.mode) ? body.mode : null
     if (mode === 'research' && !env.ANTHROPIC_API_KEY) return json({ error: 'Research needs the Claude API. Add ANTHROPIC_API_KEY in Cloudflare.' }, 424)
+    if (meetingContext) context += `${meetingContext}\n<meeting_priority>The <meeting_document> above was read live from Google Drive a moment ago and is the meeting the person is asking about. Summarise and plan from it. Do not call search_memory to look for a different or "latest" meeting, and do not answer from older meetings in memory.</meeting_priority>`
     if (mode) context += `\n<current_mode>${MODES[mode]}</current_mode>`
     if (body.spoken === true) context += `\n<spoken_reply>${SPOKEN}</spoken_reply>`
     // Views need a strong model, so other services only get them when AI_VIEWS=on.

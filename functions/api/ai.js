@@ -308,9 +308,11 @@ async function handle({ request, env }) {
     const linked = question.match(/docs\.google\.com\/document\/(?:u\/\d+\/)?d\/([\w-]+)/)?.[1]
     let meeting = null
     if (heldBack.has('meeting') && (body.includeMeeting === true || linked)) context += '\n<meeting_note>Meeting notes are not shared with this assistant.</meeting_note>'
-    else if (body.includeMeeting === true || linked || (/meeting/i.test(question) && (dateIn(question, today) || /\b(latest|newest|recent|recently|last|new|newest|today|yesterday)\b/i.test(question)))) {
+    else if (body.includeMeeting === true || linked || /meeting|minutes|standup|stand-up/i.test(question)) {
       // Claude can take a much longer document than the free services.
-      meeting = await meetingDoc(env, { linkedId: linked, question, today, maxChars: env.ANTHROPIC_API_KEY ? 150000 : 60000 })
+      // "That meeting" means the one just talked about, so the recent messages (newest first) are searched for its date.
+      const recent = messages.slice(-4).map((m) => String(m.content)).reverse().join('\n')
+      meeting = await meetingDoc(env, { linkedId: linked, question: recent, today, maxChars: env.ANTHROPIC_API_KEY ? 150000 : 60000 })
       context += `\n<meeting_documents_available>\n${meeting.recent.join('\n')}\n</meeting_documents_available>`
       if (meeting.note) context += `\n<meeting_note>${meeting.note}</meeting_note>`
       context += `\n<meeting_document name=${JSON.stringify(meeting.name)} date="${meeting.date}">\n${meeting.text}\n</meeting_document>`

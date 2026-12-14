@@ -38,7 +38,7 @@ Open questions: anything unclear or undecided, or "None".
 Use only what the sources actually say. Where something was not discussed, say so under Open questions instead of inventing it.
 Give each task a checklist of 3 to 10 concrete steps in order. In links, list only web addresses that appear in the sources and help with the task; never make one up. Never put passwords or keys in any field.
 The meeting documents listed as available are the ones you can reach; you read one per question, and the person can ask for another by its date. Tell them about any meeting_note.
-When a meeting document is included, base meeting tasks on its action items and decisions, say which meeting you read, and do not propose tasks that already exist.
+When a <meeting_document> is included it is the meeting the person means, and it is read live from Drive: summarise that document and name its date, and never substitute an older meeting from memory or the catalogue. Base meeting tasks on its action items and decisions, say which meeting you read, and do not propose tasks that already exist. If the document is nearly empty, say so plainly instead of using another meeting.
 Your memory is the <brain> section: notes the team approved. Use it, and name the notes you relied on as [[Title]]. If it disagrees with the live workspace data, trust the workspace data and say so.
 When the person asks you to remember something, or the conversation or meeting holds a lasting fact worth keeping (a decision, a client preference, who owns what), call remember. Use an existing note title to add to that note, link related notes as [[Title]], and never include passwords or keys. Nothing is saved until the person approves it.
 You can also offer documents (propose_docs) and scheduled automations (propose_automations).
@@ -315,6 +315,7 @@ async function handle({ request, env }) {
       meeting = await meetingDoc(env, { linkedId: linked, question: recent, today, maxChars: env.ANTHROPIC_API_KEY ? 150000 : 60000 })
       context += `\n<meeting_documents_available>\n${meeting.recent.join('\n')}\n</meeting_documents_available>`
       if (meeting.note) context += `\n<meeting_note>${meeting.note}</meeting_note>`
+      if (meeting.text.trim().length < 500) context += `\n<meeting_note>The document "${meeting.name}" has only ${meeting.text.trim().length} characters, so it is nearly empty. Google may not have finished writing the notes.</meeting_note>`
       context += `\n<meeting_document name=${JSON.stringify(meeting.name)} date="${meeting.date}">\n${meeting.text}\n</meeting_document>`
     }
 

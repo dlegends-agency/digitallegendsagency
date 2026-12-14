@@ -39,7 +39,7 @@ async function handle({ request, env }) {
     const taken = (await service.from('calendar_links').select('user_id').eq('calendar_id', calendar).maybeSingle()).data
     if (taken && taken.user_id !== target) return json({ error: 'That calendar is already linked to someone else.' }, 409)
     const saved = await service.from('calendar_links').upsert({ user_id: target, calendar_id: calendar, linked_by: auth.user.id }, { onConflict: 'user_id' })
-    if (saved.error) return json({ error: /calendar_links/i.test(saved.error.message) ? 'Calendar sync is not set up yet. Run supabase/add-calendar-sync.sql in the Supabase SQL Editor.' : 'Could not save the link.' }, 424)
+    if (saved.error) return json({ error: `Could not save the link: ${saved.error.message}. If it mentions the schema cache or a missing table, run add-calendar-sync.sql again in project xfdidjjfjejchzyjectk (it ends with a cache refresh).` }, 424)
     // Meetings are read for the person the calendar belongs to, but saved with their own access.
     return json({ linked: calendar, ...(await syncCalendar(env, service, target, calendar)), serviceEmail: robot })
   }

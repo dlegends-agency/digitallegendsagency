@@ -62,7 +62,7 @@ export async function syncCalendar(env, db, userId, calendarId) {
   const rows = events.filter(visible).map((e) => toRow(e, calendarId)).filter(Boolean).map(({ _zone, ...row }) => ({ ...row, user_id: userId }))
   if (rows.length) {
     const { error } = await db.from('calendar_events').upsert(rows, { onConflict: 'user_id,source,external_id' })
-    if (error) throw new DriveError(/all_day|calendar_events/i.test(error.message) ? 'Calendar sync is not set up yet. Run supabase/add-calendar-sync.sql in the Supabase SQL Editor.' : 'Could not save the meetings.')
+    if (error) throw new DriveError(`Could not save the meetings: ${error.message}`)
   }
   // Meetings that were moved away or cancelled in Google disappear here too.
   const keep = new Set(rows.map((r) => r.external_id))

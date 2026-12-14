@@ -1090,3 +1090,5 @@ alter table public.calendar_links enable row level security;
 drop policy if exists "read own calendar link" on public.calendar_links;
 create policy "read own calendar link" on public.calendar_links
   for select to authenticated using (public.is_admin() and user_id = auth.uid());
+
+notify pgrst, 'reload schema';

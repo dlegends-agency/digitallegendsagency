@@ -9,6 +9,7 @@ import { askText } from '../_compat.js'
 import { clean } from '../_brain.js'
 import { profileOf } from '../_me.js'
 import { syncMeetings } from '../_drive.js'
+import { syncCalendar } from '../_calendar.js'
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } })
 // The Philippines is UTC+8 all year.
@@ -87,6 +88,9 @@ async function forEveryone(env) {
   const day = manilaDay()
   // New meeting notes join the memory each morning. Reports go out even if Drive is unavailable.
   const meetings = await syncMeetings(env, db, 4).then((r) => `${r.added} added`).catch((error) => { console.error('brief sync', error.message); return 'not synced' })
+  // Everyone's linked Google Calendar is refreshed each morning too.
+  const links = await db.from('calendar_links').select('user_id,calendar_id')
+  const calendars = await Promise.all((links.data || []).slice(0, 25).map((l) => syncCalendar(env, db, l.user_id, l.calendar_id).then((r) => r.events).catch((error) => { console.error('brief calendar', error.message); return 'failed' })))
   const admins = await db.from('admins').select('user_id')
   if (admins.error) throw new Error(admins.error.message)
   const { tasks, projects } = await readWork(db)
@@ -108,7 +112,7 @@ async function forEveryone(env) {
     }
   }))
   const automations = await runAutomations(env, db, { tasks, projects }, day)
-  return json({ day, results, automations, meetings }, results.includes('failed') || automations.includes('failed') ? 500 : 200)
+  return json({ day, results, automations, meetings, calendars }, results.includes('failed') || automations.includes('failed') ? 500 : 200)
 }
 
 export function isDue(a, day) {

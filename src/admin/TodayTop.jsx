@@ -143,6 +143,67 @@ const clock = (iso) => new Date(iso).toLocaleTimeString('en-US', { hour: 'numeri
 const dayStart = (d) => new Date(`${d}T00:00:00`)
 
 // Meetings for the day. Typed in for now; a Google Calendar connection can fill the same list later.
+async function calendarApi(body) {
+  const { data } = await supabase.auth.getSession()
+  const res = await fetch('/api/calendar', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${data.session?.access_token || ''}` }, body: JSON.stringify(body) })
+  const out = await res.json().catch(() => ({}))
+  if (!res.ok) throw Object.assign(new Error(out.error || 'Could not reach Google Calendar. This only works on the deployed site.'), { status: res.status, ...out })
+  return out
+}
+
+/* Lets a person link their Google Calendar. They share it with the site's Google account, then press Connect. */
+function CalendarConnect({ onSynced }) {
+  const [info, setInfo] = useState(null)
+  const [open, setOpen] = useState(false)
+  const [calendar, setCalendar] = useState('')
+  const [busy, setBusy] = useState('')
+  const [note, setNote] = useState('')
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    let live = true
+    calendarApi({ action: 'status' }).then((r) => { if (live) { setInfo(r); setCalendar(r.calendar || r.yourEmail || '') } }).catch(() => {})
+    return () => { live = false }
+  }, [])
+
+  async function run(label, body, done) {
+    setBusy(label); setError(''); setNote('')
+    try { const r = await calendarApi(body); setNote(done(r)); setInfo((i) => ({ ...i, ...r, calendar: body.action === 'unlink' ? null : (r.linked || i?.calendar) })); onSynced() } catch (e) { setError(e.message) }
+    setBusy('')
+  }
+  const plural = (n) => `${n} meeting${n === 1 ? '' : 's'}`
+  const linked = info?.calendar
+
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      {linked ? (
+        <>
+          <button onClick={() => run('sync', { action: 'sync' }, (r) => `Synced ${plural(r.events)}.`)} disabled={!!busy} className="text-xs font-semibold text-sky hover:underline disabled:opacity-50">{busy === 'sync' ? 'Syncing...' : 'Sync Google Calendar'}</button>
+          <button onClick={() => setOpen((v) => !v)} className="text-xs text-snow/45 hover:text-snow">{linked}</button>
+        </>
+      ) : <button onClick={() => setOpen((v) => !v)} className="text-xs font-semibold text-sky hover:underline">Connect Google Calendar</button>}
+      {note && <span role="status" className="text-xs text-emerald-300">{note}</span>}
+      {error && <span role="alert" className="basis-full text-xs text-amber-300">{error}</span>}
+      {open && (
+        <div className="basis-full rounded-2xl border border-white/10 bg-white/[0.03] p-3 text-xs text-snow/70">
+          {info?.serviceEmail ? (
+            <ol className="grid list-decimal gap-1 pl-4">
+              <li>In Google Calendar, open <b>Settings</b> for your calendar, then <b>Share with specific people</b>.</li>
+              <li>Add <button onClick={() => navigator.clipboard?.writeText(info.serviceEmail)} title="Copy" className="break-all rounded bg-white/10 px-1.5 py-0.5 font-mono text-snow">{info.serviceEmail}</button> with <b>See all event details</b>.</li>
+              <li>Enter your calendar's email below and press Connect.</li>
+            </ol>
+          ) : <p>Google is not connected on this site yet (GOOGLE_SERVICE_ACCOUNT is missing).</p>}
+          <form onSubmit={(e) => { e.preventDefault(); run('link', { action: 'link', calendar }, (r) => `Connected. Synced ${plural(r.events)}.`) }} className="mt-2 flex flex-wrap gap-2">
+            <input value={calendar} onChange={(e) => setCalendar(e.target.value)} type="email" required placeholder="you@gmail.com" aria-label="Google Calendar email" className="min-w-0 flex-1 rounded-xl border border-white/12 bg-white/[0.04] px-3 py-1.5 outline-none focus:border-white/40" />
+            <button disabled={!!busy} className="pill-white rounded-full px-4 py-1.5 font-semibold disabled:opacity-50">{busy === 'link' ? 'Connecting...' : linked ? 'Change' : 'Connect'}</button>
+            {linked && <button type="button" disabled={!!busy} onClick={() => window.confirm('Disconnect Google Calendar and remove its meetings from here?') && run('unlink', { action: 'unlink' }, () => 'Disconnected.')} className="rounded-full border border-white/15 px-4 py-1.5 hover:bg-white/10">Disconnect</button>}
+          </form>
+        </div>
+      )}
+    </div>
+  )
+}
+
 export function TodaysMeetings() {
   const [back, setBack] = useState(0) // days from today (negative = earlier)
   const [events, setEvents] = useState(null)
@@ -208,8 +269,8 @@ export function TodaysMeetings() {
               const isNext = next?.id === e.id
               return (
                 <li key={e.id} className={`flex items-center gap-3 rounded-2xl border px-3 py-3 ${isNext ? 'border-sky/50 bg-sky/10' : 'border-white/10 bg-white/[0.03]'}`}>
-                  <span className={`shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-bold tabular-nums ${isNext ? 'bg-sky text-white' : 'bg-pink/15 text-pink'}`}>{clock(e.starts_at)}</span>
-                  <span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold">{e.title}{isNext && <span className="ml-2 text-xs font-normal text-sky">Next</span>}</span><span className="block truncate text-xs text-snow/50">{[e.ends_at && `until ${clock(e.ends_at)}`, e.attendees && `with ${e.attendees}`, e.source === 'google' && 'Google Calendar'].filter(Boolean).join(' · ')}</span></span>
+                  <span className={`shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-bold tabular-nums ${isNext ? 'bg-sky text-white' : 'bg-pink/15 text-pink'}`}>{e.all_day ? 'All day' : clock(e.starts_at)}</span>
+                  <span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold">{e.title}{isNext && <span className="ml-2 text-xs font-normal text-sky">Next</span>}</span><span className="block truncate text-xs text-snow/50">{[!e.all_day && e.ends_at && `until ${clock(e.ends_at)}`, e.attendees && `with ${e.attendees}`, e.source === 'google' && 'Google Calendar'].filter(Boolean).join(' · ')}</span></span>
                   {e.link && <a href={e.link} target="_blank" rel="noreferrer noopener" className="shrink-0 rounded-full border border-white/15 px-3 py-1.5 text-xs font-semibold hover:bg-white/10">Join</a>}
                   {e.source === 'manual' && <button onClick={() => remove(e)} aria-label={`Remove ${e.title}`} className="shrink-0 p-1 text-snow/30 hover:text-pink"><Icon name="x" className="h-4 w-4" /></button>}
                 </li>
@@ -234,7 +295,7 @@ export function TodaysMeetings() {
       ) : (
         <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-4">
           <button onClick={() => setAdding(true)} className={`${btnGhost} !px-4 !py-2 text-sm`}><Icon name="plus" className="h-4 w-4" />Add meeting</button>
-          <span title="Coming soon" className="text-xs text-snow/40">Google Calendar sync: coming soon</span>
+          <CalendarConnect onSynced={() => setTick((n) => n + 1)} />
         </div>
       )}
     </section>

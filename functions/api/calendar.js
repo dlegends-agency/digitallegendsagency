@@ -35,8 +35,7 @@ async function handle({ request, env }) {
   if (action === 'link') {
     const calendar = String(body.calendar || '').trim().toLowerCase()
     if (!validCalendar(calendar)) return json({ error: 'Enter the email address of the Google calendar.' }, 400)
-    // Your own address can be linked by you. Any other address needs the super admin, who knows whose it is.
-    if (!isSuper && calendar !== String(auth.user.email).toLowerCase()) return json({ error: `You can link ${auth.user.email}. For a different Google address, ask the super admin to link it for you under Users > Manage.` }, 403)
+    // Any admin may link a calendar that was shared with the site's Google account; it is saved for them only.
     const taken = (await service.from('calendar_links').select('user_id').eq('calendar_id', calendar).maybeSingle()).data
     if (taken && taken.user_id !== target) return json({ error: 'That calendar is already linked to someone else.' }, 409)
     const saved = await service.from('calendar_links').upsert({ user_id: target, calendar_id: calendar, linked_by: auth.user.id }, { onConflict: 'user_id' })

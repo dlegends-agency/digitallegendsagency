@@ -4,6 +4,7 @@ import { createClient } from '@supabase/supabase-js'
 import { SUPABASE_URL, SUPABASE_KEY } from '../_shared.js'
 import { DriveError } from '../_drive.js'
 import { listSites, siteDays, siteDetail } from '../_gsc.js'
+import { listProperties, propertyDays, propertyDetail } from '../_ga.js'
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } })
 const client = (env, key, token) => createClient(env.SUPABASE_URL || SUPABASE_URL, key, { auth: { persistSession: false, autoRefreshToken: false }, ...(token ? { global: { headers: { Authorization: `Bearer ${token}` } } } : {}) })
@@ -29,8 +30,33 @@ async function handle({ request, env }) {
     return json(await siteDetail(env, site))
   }
 
+  if (body.action === 'ga_detail') {
+    const id = String(body.property || '')
+    const known = (await asUser.from('seo_analytics').select('property_id').eq('property_id', id).maybeSingle()).data
+    if (!known) return json({ error: 'Unknown property.' }, 404)
+    return json(await propertyDetail(env, id))
+  }
+
   if (!env.SUPABASE_SERVICE_ROLE_KEY) return json({ error: 'Add SUPABASE_SERVICE_ROLE_KEY in Cloudflare, then redeploy.' }, 503)
   const service = client(env, env.SUPABASE_SERVICE_ROLE_KEY)
+
+  if (body.action === 'ga_refresh') {
+    const { token: gt, email, props } = await listProperties(env)
+    const used = props.slice(0, MAX_SITES)
+    const rows = []
+    const failed = []
+    for (const p of used) {
+      try { rows.push({ property_id: p.id, name: p.name, account: p.account, days: await propertyDays(gt, p.id), fetched_at: new Date().toISOString() }) } catch (error) { failed.push(p.name); console.error('ga property', p.id, error.message) }
+    }
+    if (rows.length) {
+      const { error } = await service.from('seo_analytics').upsert(rows, { onConflict: 'property_id' })
+      if (error) return json({ error: `Could not save the results: ${error.message}. Run supabase/add-seo-analytics.sql in the Supabase SQL Editor.` }, 424)
+    }
+    const keep = props.map((p) => p.id)
+    if (keep.length) await service.from('seo_analytics').delete().not('property_id', 'in', `(${keep.join(',')})`)
+    else await service.from('seo_analytics').delete().neq('property_id', '')
+    return json({ properties: rows.length, failed, skipped: Math.max(0, props.length - used.length), serviceEmail: email })
+  }
   const { token: gtoken, email, sites } = await listSites(env)
   const used = sites.slice(0, MAX_SITES)
   const rows = []

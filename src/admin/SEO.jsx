@@ -159,7 +159,112 @@ export default function SEO() {
           </table>
         </div>
       </div>
+
+      <Analytics range={range} find={find} robot={robot} />
     </div>
+  )
+}
+
+function gaSummary(days, n) {
+  const sorted = [...days].sort((a, b) => (a[0] < b[0] ? -1 : 1))
+  const sum = (rows) => ({ sessions: rows.reduce((a, r) => a + r[1], 0), users: rows.reduce((a, r) => a + r[2], 0), views: rows.reduce((a, r) => a + r[3], 0) })
+  const now = sorted.slice(-n)
+  return { ...sum(now), prev: sum(sorted.slice(-2 * n, -n)), series: now.map((r) => [r[0], r[1], r[3]]) }
+}
+
+function GADetail({ id }) {
+  const [data, setData] = useState(null)
+  const [error, setError] = useState('')
+  useEffect(() => { let live = true; api({ action: 'ga_detail', property: id }).then((d) => live && setData(d)).catch((e) => live && setError(e.message)); return () => { live = false } }, [id])
+  const List = ({ title, rows }) => (
+    <div className="min-w-0"><p className={lbl}>{title}</p>
+      <ul className="mt-2 grid gap-1">{rows.map((r) => <li key={r.key} className="flex items-center gap-3 rounded-lg bg-white/[0.04] px-3 py-1.5 text-sm"><span className="min-w-0 flex-1 truncate" title={r.key}>{r.key}</span><span className="shrink-0 tabular-nums text-sky">{num(r.value)}</span></li>)}{!rows.length && <li className="text-sm text-snow/50">Nothing yet.</li>}</ul>
+    </div>
+  )
+  return (
+    <div className="border-t border-white/10 bg-white/[0.02] p-4">
+      <ErrorNote error={error} />
+      {!data && !error ? <p className="text-sm text-snow/50">Loading...</p> : data && <div className="grid gap-6 lg:grid-cols-2"><List title="Top pages · views, 28 days" rows={data.pages} /><List title="Where visitors come from · sessions" rows={data.channels} /></div>}
+    </div>
+  )
+}
+
+function Analytics({ range, find, robot }) {
+  const [props, setProps] = useState(null)
+  const [open, setOpen] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [note, setNote] = useState('')
+  const [help, setHelp] = useState(false)
+
+  const load = useCallback(async () => {
+    const { data, error } = await supabase.from('seo_analytics').select('*').order('name')
+    if (error) { setError(/schema cache|does not exist|PGRST205|permission denied/i.test(error.message) ? 'Analytics is not set up yet. Run supabase/add-seo-analytics.sql in the Supabase SQL Editor.' : error.message); setProps([]) } else { setError(''); setProps(data) }
+  }, [])
+  const refresh = useCallback(async () => {
+    setBusy(true); setError(''); setNote('')
+    try {
+      const r = await api({ action: 'ga_refresh' })
+      setNote(r.properties ? `Updated ${r.properties} ${r.properties === 1 ? 'property' : 'properties'}.${r.failed?.length ? ` ${r.failed.length} could not be read.` : ''}` : 'No Analytics properties found yet.')
+      if (!r.properties) setHelp(true)
+      await load()
+    } catch (e) { setError(e.message) }
+    setBusy(false)
+  }, [load])
+  useEffect(() => { load() }, [load])
+  const stale = !props?.length || Date.now() - Math.min(...props.map((p) => +new Date(p.fetched_at))) > 864e5
+  useEffect(() => { if (props && stale && !busy && !error) refresh() }, [props]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const rows = useMemo(() => (props || []).filter((p) => !find || `${p.name} ${p.account}`.toLowerCase().includes(find.toLowerCase())).map((p) => ({ ...p, m: gaSummary(p.days, range) })).sort((a, b) => b.m.sessions - a.m.sessions), [props, find, range])
+
+  return (
+    <section className="mt-10">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div><h2 className="text-2xl font-bold tracking-[-0.03em]">Google Analytics</h2><p className="mt-1 text-sm text-snow/55">Visitors, sessions and page views for every GA4 property shared with the site.</p></div>
+        <div className="flex gap-2"><button onClick={() => setHelp((v) => !v)} className="text-sm font-semibold text-sky hover:underline">{help ? 'Hide' : 'Connect Analytics'}</button><button onClick={refresh} disabled={busy} className={btnGhost}><Icon name="refresh" className={`h-4 w-4 ${busy ? 'animate-spin' : ''}`} />{busy ? 'Refreshing...' : 'Refresh'}</button></div>
+      </div>
+      <div className="mt-3"><ErrorNote error={error} />{note && <p role="status" className="text-sm text-emerald-300">{note}</p>}</div>
+      {help && (
+        <div className={`${card} mt-3 p-5 text-sm text-snow/75`}>
+          <ol className="grid list-decimal gap-1.5 pl-5">
+            <li>Open <a className="text-sky underline" href="https://analytics.google.com" target="_blank" rel="noreferrer noopener">Google Analytics</a> → <b>Admin</b> → <b>Property access management</b> (or Account access management to cover every property at once).</li>
+            <li>Click <b>+</b> → Add users, and add {robot ? <button onClick={() => navigator.clipboard?.writeText(robot)} title="Copy" className="break-all rounded bg-white/10 px-1.5 py-0.5 font-mono text-snow">{robot}</button> : 'the Google account email shown under Connect a domain above'} as <b>Viewer</b>.</li>
+            <li>In the Google Cloud project, enable <b>Google Analytics Data API</b> and <b>Google Analytics Admin API</b>.</li>
+            <li>Press <b>Refresh</b>. Properties are found automatically.</li>
+          </ol>
+        </div>
+      )}
+      <div className={`${card} mt-4 overflow-hidden`}>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[760px] text-left text-sm">
+            <thead><tr className={`${lbl} border-b border-white/10`}>{['Property', 'Sessions', 'Change', 'Users', 'Page views', 'Trend (sessions, views)'].map((h, i) => <th key={h} className={`px-4 py-3 font-semibold ${i && i < 5 ? 'text-right' : ''}`}>{h}</th>)}</tr></thead>
+            <tbody>
+              {props === null && <tr><td colSpan="6" className="px-4 py-6 text-snow/50">Loading...</td></tr>}
+              {props && !rows.length && <tr><td colSpan="6" className="px-4 py-8 text-center text-snow/55">{props.length ? 'No property matches.' : 'No Analytics properties yet. Press Connect Analytics for the steps.'}</td></tr>}
+              {rows.map((r) => (
+                <FragmentGA key={r.property_id} r={r} open={open === r.property_id} toggle={() => setOpen(open === r.property_id ? '' : r.property_id)} />
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  )
+}
+
+function FragmentGA({ r, open, toggle }) {
+  return (
+    <>
+      <tr onClick={toggle} className="cursor-pointer border-b border-white/5 hover:bg-white/[0.03]">
+        <td className="px-4 py-3"><p className="font-semibold">{r.name}</p><p className="text-xs text-snow/40">{r.account} · {r.property_id}</p></td>
+        <td className="px-4 py-3 text-right tabular-nums">{num(r.m.sessions)}</td>
+        <td className="px-4 py-3 text-right tabular-nums"><Change now={r.m.sessions} before={r.m.prev.sessions} /></td>
+        <td className="px-4 py-3 text-right tabular-nums">{num(r.m.users)}</td>
+        <td className="px-4 py-3 text-right tabular-nums">{num(r.m.views)}</td>
+        <td className="px-4 py-3"><Spark series={r.m.series.map(([d, a, b]) => [d, a, b, 0])} /></td>
+      </tr>
+      {open && <tr><td colSpan="6" className="p-0"><GADetail id={r.property_id} /></td></tr>}
+    </>
   )
 }
 

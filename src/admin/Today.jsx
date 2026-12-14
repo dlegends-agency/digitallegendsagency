@@ -8,6 +8,7 @@ import { useCategories, COLORS } from './data'
 import { isAssigned } from './assignees'
 import DonnaCard from './DonnaCard'
 import TodayCalendar from './TodayCalendar'
+import { StatCards, MyDay, TodaysMeetings } from './TodayTop'
 import { fetchEntries, byDay, today, addDays, mondayOf, parse, fmtMin } from './time'
 
 const lbl = 'text-xs font-semibold uppercase tracking-[0.16em] text-snow/45'
@@ -160,7 +161,7 @@ const ago = (iso) => {
 const range14 = () => Array.from({ length: 14 }, (_, i) => addDays(today(), i - 13))
 
 /* ---------------- hero ---------------- */
-function Hero({ user, m, navigate }) {
+function Hero({ user, m, navigate, onRefresh, spin }) {
   const timer = useTimer()
   const [now, setNow] = useState(new Date())
   useEffect(() => { const id = setInterval(() => setNow(new Date()), 30000); return () => clearInterval(id) }, [])
@@ -176,49 +177,34 @@ function Hero({ user, m, navigate }) {
   const Strong = ({ children, tone }) => <strong className={`font-semibold ${tone || 'text-snow'}`}>{children}</strong>
 
   return (
-    <motion.section variants={{ hidden: { opacity: 0, y: 18 }, show: { opacity: 1, y: 0, transition: { duration: 0.6, ease } } }}
-      className={`${card} relative overflow-hidden p-6 md:p-9`}>
-      <div className="pointer-events-none absolute -right-24 -top-32 h-80 w-80 rounded-full bg-violet/25 blur-[90px]" />
-      <div className="pointer-events-none absolute -bottom-32 left-1/4 h-64 w-64 rounded-full bg-pink/15 blur-[90px]" />
-      <div className="relative flex flex-wrap items-start justify-between gap-6">
+    <motion.section variants={{ hidden: { opacity: 0, y: 18 }, show: { opacity: 1, y: 0, transition: { duration: 0.6, ease } } }} className="relative">
+      <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
-          <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.18em] text-snow/50">
-            <span className="relative flex h-2 w-2"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60" /><span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-400" /></span>
-            {now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })} · {now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}
-          </p>
-          <h1 className="mt-3 text-4xl font-bold tracking-[-0.045em] md:text-6xl">{greet}, {first}.</h1>
-          <p className="mt-4 max-w-2xl text-lg leading-relaxed text-snow/65">
+          <h1 className="text-4xl font-bold tracking-[-0.045em] md:text-5xl">{greet}, {first}</h1>
+          <p className="mt-2 max-w-2xl text-lg leading-relaxed text-snow/60">
             {!m ? 'Loading your day...' : (
               <>
-                {m.attention ? <>You have <Strong tone={m.overdue ? 'text-pink' : undefined}>{m.attention} task{m.attention === 1 ? '' : 's'}</Strong> that need attention{m.overdue ? `, ${m.overdue} overdue` : ' today'}</> : <>Nothing urgent on your list</>}
+                {m.attention ? <>Stay on top of your priorities: <Strong tone={m.overdue ? 'text-pink' : undefined}>{m.attention} task{m.attention === 1 ? '' : 's'}</Strong> need attention{m.overdue ? `, ${m.overdue} overdue` : ' today'}</> : <>Nothing urgent on your list</>}
                 {m.newLeads ? <>, <Strong>{m.newLeads} new enquir{m.newLeads === 1 ? 'y' : 'ies'}</Strong> waiting</> : ''}
                 {m.today ? <> and <Strong>{fmtMin(m.today)}</Strong> logged today</> : ''}.
               </>
             )}
           </p>
         </div>
-        <div className="flex flex-wrap gap-2 lg:max-w-md lg:justify-end">
-          {actions.map(([l, icon, fn]) => (
-            <button key={l} onClick={fn} className="glass group flex items-center gap-2 rounded-full px-4 py-2.5 text-sm font-semibold transition-all hover:-translate-y-0.5 hover:bg-white/10">
-              <Icon name={icon} className="h-4 w-4 text-snow/70 transition-colors group-hover:text-pink" />{l}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="glass flex items-center gap-2 rounded-full px-4 py-2.5 text-sm font-semibold"><Icon name="calendar" className="h-4 w-4 text-snow/60" />{now.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}</span>
+          <button onClick={onRefresh} className="glass flex items-center gap-2 rounded-full px-4 py-2.5 text-sm font-semibold hover:bg-white/10"><Icon name="refresh" className={`h-4 w-4 ${spin ? 'animate-spin' : ''}`} />Refresh</button>
         </div>
+      </div>
+      <div className="mt-4 flex flex-wrap gap-2">
+        {actions.map(([l, icon, fn]) => (
+          <button key={l} onClick={fn} className="glass group flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold transition-all hover:-translate-y-0.5 hover:bg-white/10">
+            <Icon name={icon} className="h-4 w-4 text-snow/70 transition-colors group-hover:text-pink" />{l}
+          </button>
+        ))}
       </div>
       {timer?.timer && <TrackingStrip timer={timer} />}
     </motion.section>
-  )
-}
-function TrackingStrip({ timer }) {
-  const ms = useElapsed(timer.timer.started_at)
-  return (
-    <div className="relative mt-6 flex flex-wrap items-center gap-4 rounded-2xl border border-pink/40 bg-pink/10 px-5 py-3">
-      <span className="relative flex h-2.5 w-2.5"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-pink opacity-70" /><span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-pink" /></span>
-      <span className="text-xs font-semibold uppercase tracking-[0.16em] text-pink">Tracking now</span>
-      <span className="min-w-0 flex-1 truncate font-semibold">{timer.timer.task_title}</span>
-      <span className="font-mono text-lg font-semibold tabular-nums">{fmtClock(ms)}</span>
-      <button onClick={timer.stop} disabled={timer.busy} className="pill-white flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold disabled:opacity-60"><Icon name="stop" className="h-3.5 w-3.5" />Stop</button>
-    </div>
   )
 }
 
@@ -233,6 +219,40 @@ function Kpi({ title, value, format, delta, spark, labels, color, foot, goodWhen
       <div className="mt-4">{loading ? <Skel className="h-[52px]" /> : <Spark data={spark} color={color} labels={labels} format={format} />}</div>
       {!loading && foot && delta && <p className="mt-2 text-xs text-snow/45">{foot}</p>}
     </motion.button>
+  )
+}
+
+/* ---------------- task lists ---------------- */
+function TaskPanel({ title, sub, list, loading, gone, complete, navigate, empty, className, seeAll }) {
+  const rows = (list || []).filter((t) => !gone[t.id])
+  return (
+    <Panel className={className} title={<span className="flex items-center gap-2">{title}{list?.length > 0 && <span className="grid h-6 min-w-6 place-items-center rounded-full bg-white/10 px-1.5 text-xs font-bold">{list.length}</span>}</span>} sub={sub}
+      action={<button onClick={() => navigate('#/projects')} className="text-sm text-snow/55 hover:text-snow">{seeAll ? 'See all' : 'All projects'}</button>}>
+      {loading ? <div className="grid grid-cols-[minmax(0,1fr)] gap-3"><Skel className="h-14" /><Skel className="h-14" /><Skel className="h-14" /></div> : !rows.length ? (
+        <div className="grid place-items-center gap-3 py-8 text-center">
+          <span className="grid h-12 w-12 place-items-center rounded-full bg-emerald-400/15 text-emerald-300"><Icon name="check" className="h-6 w-6" /></span>
+          <p className="max-w-xs text-sm text-snow/55">{empty}</p>
+        </div>
+      ) : (
+        <ul className="grid grid-cols-[minmax(0,1fr)] gap-2">
+          <AnimatePresence initial={false}>
+            {rows.slice(0, 7).map((t) => (
+              <motion.li key={t.id} layout exit={{ opacity: 0, x: 40, height: 0, marginBottom: 0 }} transition={{ duration: 0.35, ease }}
+                className="group flex items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-3 transition-colors hover:border-white/25 hover:bg-white/[0.06]">
+                <button onClick={() => complete(t)} aria-label={`Mark ${t.title} done`} className="grid h-5 w-5 shrink-0 place-items-center rounded-full border border-white/30 text-transparent transition-colors hover:border-emerald-400 hover:bg-emerald-400/20 hover:text-emerald-300"><Icon name="check" className="h-3 w-3" /></button>
+                <button onClick={() => navigate(t.project_id ? `#/projects/${t.project_id}` : '#/projects')} className="min-w-0 flex-1 text-left">
+                  <span className="block truncate font-semibold">{t.title}</span>
+                  <span className="block truncate text-xs text-snow/45">{t.projects?.name || 'Quick task'}{t.status === 'blocked' ? ' · Blocked' : ''}</span>
+                </button>
+                <span className={`hidden rounded-full px-2.5 py-1 text-xs font-semibold capitalize sm:inline ${PRIORITY[t.priority]}`}>{t.priority}</span>
+                {t.due_date && <span className={`text-xs ${isOverdue(t) ? 'text-pink' : 'text-snow/55'}`}>{fmtDate(t.due_date)}</span>}
+                <TimerButton task={t} />
+              </motion.li>
+            ))}
+          </AnimatePresence>
+        </ul>
+      )}
+    </Panel>
   )
 }
 
@@ -288,6 +308,9 @@ export default function Today({ user, navigate, isSuper }) {
     const open = data.tasks.filter((t) => t.status !== 'done')
     const mine = open.filter((t) => isAssigned(t, user.id))
     const td = todayStr()
+    const hot = [...mine.filter(isOverdue).sort((a, b) => a.due_date.localeCompare(b.due_date)), ...mine.filter((t) => t.due_date === td), ...mine.filter((t) => !isOverdue(t) && t.due_date !== td && t.priority === 'high')]
+    const priorityList = [...new Map(hot.map((t) => [t.id, t])).values()]
+    const closeList = mine.filter((t) => t.status === 'in_progress' || t.status === 'blocked')
     const overdueList = mine.filter(isOverdue).sort((a, b) => a.due_date.localeCompare(b.due_date))
     const dueTodayList = mine.filter((t) => t.due_date === td)
     const inProgressList = mine.filter((t) => t.status === 'in_progress' && !isOverdue(t) && t.due_date !== td)
@@ -319,7 +342,7 @@ export default function Today({ user, navigate, isSuper }) {
 
     return {
       newLeads: data.leads.filter((l) => l.status === 'new').length,
-      days, overdueList, dueTodayList, inProgressList, upcomingList, attention: overdueList.length + dueTodayList.length, overdue: overdueList.length,
+      priorityList, closeList, days, overdueList, dueTodayList, inProgressList, upcomingList, attention: overdueList.length + dueTodayList.length, overdue: overdueList.length,
       myOpen: mine.length, today: all.get(today())?.total || 0, week, weekTotal, lastWeekSame, all,
       visits, visits7: sum(visits, 7, 14), visitsPrev: sum(visits, 0, 7),
       enquiries, enq7: sum(enquiries, 7, 14), enqPrev: sum(enquiries, 0, 7),
@@ -350,8 +373,11 @@ export default function Today({ user, navigate, isSuper }) {
 
   return (
     <motion.div variants={container} initial="hidden" animate="show" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-12">
-      <div className="xl:col-span-12"><Hero user={user} m={m} navigate={navigate} /></div>
+      <div className="xl:col-span-12"><Hero user={user} m={m} navigate={navigate} onRefresh={load} spin={spin} /></div>
       {error && <div className="xl:col-span-12"><ErrorNote error={error} /></div>}
+      <div className="xl:col-span-12"><StatCards tasks={data?.tasks} user={user} navigate={navigate} /></div>
+      <div className="min-w-0 xl:col-span-8"><MyDay m={m} navigate={navigate} /></div>
+      <div className="min-w-0 xl:col-span-4"><TodaysMeetings /></div>
       <div className="min-w-0 xl:col-span-5 xl:h-[660px]"><DonnaCard userId={user.id} navigate={navigate} /></div>
       <div className="min-w-0 xl:col-span-7 xl:h-[660px]"><TodayCalendar tasks={data?.tasks} user={user} isSuper={isSuper} onChanged={load} /></div>
 
@@ -362,41 +388,8 @@ export default function Today({ user, navigate, isSuper }) {
         <Kpi title="Tasks completed, 7 days" loading={loading} value={m?.done7 || 0} spark={m?.done || [0, 0]} labels={m?.days} color="#34d399" delta={m && { cur: m.done7, prev: m.donePrev }} foot={m ? `${m.myOpen} open on your list` : ''} onClick={() => navigate('#/projects')} />
       </div>
 
-      <Panel className="xl:col-span-7" title="Your focus" sub="Assigned to you, most urgent first"
-        action={<button onClick={() => navigate('#/projects')} className="text-sm text-snow/55 hover:text-snow">All projects</button>}>
-        {loading ? <div className="grid grid-cols-[minmax(0,1fr)] gap-3"><Skel className="h-14" /><Skel className="h-14" /><Skel className="h-14" /></div> : !groups.length ? (
-          <div className="grid place-items-center gap-3 py-10 text-center">
-            <span className="grid h-14 w-14 place-items-center rounded-full bg-emerald-400/15 text-emerald-300"><Icon name="check" className="h-7 w-7" /></span>
-            <p className="font-semibold">You're all clear.</p>
-            <p className="max-w-xs text-sm text-snow/50">Nothing overdue, due today or in progress. Tasks assigned to you will show up here.</p>
-          </div>
-        ) : (
-          <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
-            {groups.map(([name, list, tone]) => (
-              <div key={name}>
-                <p className={`mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] ${tone}`}>{name}<span className="text-snow/35">{list.length}</span></p>
-                <ul className="grid grid-cols-[minmax(0,1fr)] gap-2">
-                  <AnimatePresence initial={false}>
-                    {list.filter((t) => !gone[t.id]).slice(0, 6).map((t) => (
-                      <motion.li key={t.id} layout exit={{ opacity: 0, x: 40, height: 0, marginBottom: 0 }} transition={{ duration: 0.35, ease }}
-                        className="group flex items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-3 transition-colors hover:border-white/25 hover:bg-white/[0.06]">
-                        <button onClick={() => complete(t)} aria-label={`Mark ${t.title} done`} className="grid h-5 w-5 shrink-0 place-items-center rounded-full border border-white/30 text-transparent transition-all hover:border-emerald-400 hover:bg-emerald-400/20 hover:text-emerald-300"><Icon name="check" className="h-3 w-3" /></button>
-                        <button onClick={() => navigate(t.project_id ? `#/projects/${t.project_id}` : '#/projects')} className="min-w-0 flex-1 text-left">
-                          <span className="block truncate font-semibold">{t.title}</span>
-                          <span className="block truncate text-xs text-snow/45">{t.projects?.name || 'Quick task'}</span>
-                        </button>
-                        <span className={`hidden rounded-full px-2.5 py-1 text-xs font-semibold capitalize sm:inline ${PRIORITY[t.priority]}`}>{t.priority}</span>
-                        {t.due_date && <span className={`text-xs ${isOverdue(t) ? 'text-pink' : 'text-snow/55'}`}>{fmtDate(t.due_date)}</span>}
-                        <TimerButton task={t} />
-                      </motion.li>
-                    ))}
-                  </AnimatePresence>
-                </ul>
-              </div>
-            ))}
-          </div>
-        )}
-      </Panel>
+      <TaskPanel title="Your priorities" sub="Overdue, due today and high priority, most urgent first" list={m?.priorityList} loading={loading} gone={gone} complete={complete} navigate={navigate} empty="You're all clear. Nothing overdue, due today or marked high priority." className="xl:col-span-6" />
+      <TaskPanel title="Close out" sub="Started or blocked: finish them and close them out" list={m?.closeList} loading={loading} gone={gone} complete={complete} navigate={navigate} empty="Nothing in progress. Start a task from your board." className="xl:col-span-6" seeAll />
 
       <div className="xl:col-span-5" id="log-time"><motion.div variants={{ hidden: { opacity: 0, y: 18 }, show: { opacity: 1, y: 0, transition: { duration: 0.6, ease } } }}><QuickLog compact /></motion.div></div>
 

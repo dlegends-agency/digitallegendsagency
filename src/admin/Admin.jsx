@@ -123,11 +123,18 @@ function Dashboard({ session, role }) {
   const params = new URLSearchParams(qs || '')
   const go = (to) => { navigate(`#/${to}`); setOpen(false) }
 
+  // On wide screens the menu is a slim rail of icons that opens to show the names when you point at it or tab into it.
+  const text = 'whitespace-nowrap transition-opacity duration-150 lg:opacity-0 lg:group-hover/aside:opacity-100 lg:group-focus-within/aside:opacity-100'
+  const Badge = ({ n }) => n > 0 && (
+    <>
+      <span className={`ml-auto rounded-full bg-pink px-2 py-0.5 text-xs font-bold text-white ${text}`}>{n}</span>
+      <span aria-hidden="true" className="absolute left-7 top-1.5 hidden h-2.5 w-2.5 rounded-full bg-pink ring-2 ring-[#070819] lg:block lg:group-hover/aside:hidden lg:group-focus-within/aside:hidden" />
+    </>
+  )
+  const itemClass = (on) => `relative flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-[15px] font-medium transition-colors ${on ? 'bg-gradient-to-r from-pink/25 to-violet/20 text-snow ring-1 ring-pink/30' : 'text-snow/70 hover:bg-white/5 hover:text-snow'}`
   const Item = ({ to, label, icon, badge }) => (
-    <button onClick={() => go(to)} aria-current={route === to ? 'page' : undefined}
-      className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-[15px] font-medium transition-colors ${route === to ? 'bg-white/10 text-snow' : 'text-snow/70 hover:bg-white/5 hover:text-snow'}`}>
-      <Icon name={icon} className="h-5 w-5" />{label}
-      {badge > 0 && <span className="ml-auto rounded-full bg-pink px-2 py-0.5 text-xs font-bold text-white">{badge}</span>}
+    <button onClick={() => go(to)} aria-current={route === to ? 'page' : undefined} aria-label={label} title={label} className={itemClass(route === to)}>
+      <Icon name={icon} className="h-5 w-5 shrink-0" /><span className={text}>{label}</span><Badge n={badge} />
     </button>
   )
 
@@ -150,7 +157,7 @@ function Dashboard({ session, role }) {
   else page = <Today user={session.user} navigate={navigate} isSuper={isSuper} />
 
   return (
-    <div className="min-h-svh lg:pl-64">
+    <div className="min-h-svh lg:pl-[76px]">
       <div className="sticky top-0 z-40 flex items-center justify-between border-b border-white/10 bg-ink/90 px-4 py-3 backdrop-blur lg:hidden">
         <img src="/img/logo.webp" alt="Digital Legends Agency" className="h-8 w-auto" />
         <div className="flex gap-2">
@@ -162,42 +169,44 @@ function Dashboard({ session, role }) {
         </div>
       </div>
 
-      <aside className={`fixed inset-y-0 left-0 z-50 flex w-64 flex-col border-r border-white/10 bg-[#070819] p-4 overflow-x-hidden overflow-y-auto transition-transform lg:translate-x-0 ${open ? 'translate-x-0' : '-translate-x-full'}`}>
-        <div className="hidden items-center px-2 pb-4 pt-2 lg:flex"><img src="/img/logo.webp" alt="Digital Legends Agency" className="h-9 w-auto" /></div>
+      <aside aria-label="Menu" className={`group/aside fixed inset-y-0 left-0 z-50 flex w-64 flex-col overflow-y-auto overflow-x-hidden border-r border-white/10 bg-[#070819] p-3 transition-[transform,width] duration-200 lg:w-[76px] lg:translate-x-0 lg:hover:w-64 lg:hover:shadow-[12px_0_40px_-12px_rgba(0,0,0,0.7)] lg:focus-within:w-64 lg:focus-within:shadow-[12px_0_40px_-12px_rgba(0,0,0,0.7)] ${open ? 'translate-x-0' : '-translate-x-full'}`}>
+        <div className="hidden px-1.5 pb-4 pt-2 lg:block">
+          <span className="block h-9 w-9 overflow-hidden transition-[width] duration-200 lg:group-hover/aside:w-40 lg:group-focus-within/aside:w-40"><img src="/img/logo.webp" alt="Digital Legends Agency" className="h-9 w-auto max-w-none" /></span>
+        </div>
         <div className="relative">
-          <button onClick={() => setNewMenu(!newMenu)} className="pill-white flex w-full items-center gap-3 rounded-xl px-4 py-3 text-[15px] font-semibold"><Icon name="plus" />New</button>
+          <button onClick={() => setNewMenu(!newMenu)} aria-label="New" title="New" className="pill-white flex w-full items-center gap-3 rounded-xl px-3.5 py-3 text-[15px] font-semibold"><Icon name="plus" className="h-5 w-5 shrink-0" /><span className={text}>New</span></button>
           {newMenu && (
             <div className="absolute inset-x-0 top-full z-10 mt-2 grid gap-1 rounded-xl border border-white/12 bg-[#0d0f2b] p-2 shadow-xl">
               {[['New project', 'project'], ['New task', 'task']].map(([l, k]) => (
-                <button key={k} onClick={() => { setNewMenu(false); go(`projects?new=${k}`) }} className="rounded-lg px-3 py-2.5 text-left text-sm hover:bg-white/10">{l}</button>
+                <button key={k} onClick={() => { setNewMenu(false); go(`projects?new=${k}`) }} className="whitespace-nowrap rounded-lg px-3 py-2.5 text-left text-sm hover:bg-white/10">{l}</button>
               ))}
             </div>
           )}
         </div>
 
         <nav className="mt-5 grid gap-1" aria-label="Admin">
-          <button onClick={() => { setShowNotes(true); setOpen(false) }} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-[15px] font-medium text-snow/70 hover:bg-white/5 hover:text-snow">
-            <Icon name="bell" className="h-5 w-5" />Notifications
-            {notes.unread > 0 && <span className="ml-auto rounded-full bg-pink px-2 py-0.5 text-xs font-bold text-white">{notes.unread}</span>}
+          <button onClick={() => { setShowNotes(true); setOpen(false) }} aria-label="Notifications" title="Notifications" className={itemClass(false)}>
+            <Icon name="bell" className="h-5 w-5 shrink-0" /><span className={text}>Notifications</span><Badge n={notes.unread} />
           </button>
           {[...nav.filter((n) => n.to !== 'log' || isSuper), ...(isSuper ? [{ to: 'users', label: 'Users', icon: 'users' }] : [])].map((n) => <Item key={n.to} {...n} />)}
-          <p className="mb-1 mt-6 px-3 text-[11px] font-semibold uppercase tracking-[0.2em] text-snow/35">Website</p>
+          <p className="mb-1 mt-6 px-3.5 text-[11px] font-semibold uppercase tracking-[0.2em] text-snow/35 lg:hidden lg:group-hover/aside:block lg:group-focus-within/aside:block">Website</p>
+          <div aria-hidden="true" className="my-3 hidden h-px bg-white/10 lg:block lg:group-hover/aside:hidden lg:group-focus-within/aside:hidden" />
           {siteNav.map((n) => <Item key={n.to} {...n} badge={n.to === 'enquiries' ? newCount : 0} />)}
         </nav>
 
         <div className="mt-auto flex min-w-0 flex-col gap-3 pt-6">
-          <a href="/" target="_blank" rel="noreferrer" className="flex items-center gap-3 px-3 text-sm text-snow/60 hover:text-snow"><Icon name="external" className="h-4 w-4" />View site</a>
-          <div className={`flex min-w-0 items-center gap-2 rounded-xl border p-3 ${route === 'account' ? 'border-white/30 bg-white/5' : 'border-white/10'}`}>
+          <a href="/" target="_blank" rel="noreferrer" aria-label="View site" title="View site" className="flex items-center gap-3 rounded-xl px-3.5 py-2 text-sm text-snow/60 hover:text-snow"><Icon name="external" className="h-5 w-5 shrink-0" /><span className={text}>View site</span></a>
+          <div className={`flex min-w-0 items-center gap-2 rounded-xl border p-3 lg:border-transparent lg:p-1.5 lg:group-hover/aside:p-3 lg:group-focus-within/aside:p-3 ${route === 'account' ? 'border-white/30 bg-white/5 lg:group-hover/aside:border-white/30' : 'border-white/10 lg:group-hover/aside:border-white/10 lg:group-focus-within/aside:border-white/10'}`}>
             <button onClick={() => go('account')} title="Account settings" className="flex min-w-0 flex-1 items-center gap-3 text-left">
               <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-gradient-to-br from-sky to-pink text-sm font-bold">{(session.user.user_metadata?.full_name || session.user.email)[0].toUpperCase()}</span>
-              <span className="min-w-0 flex-1">
+              <span className={`min-w-0 flex-1 ${text}`}>
                 <span className="block truncate text-sm font-semibold">{session.user.user_metadata?.full_name || session.user.email.split('@')[0]}</span>
                 <span className="block truncate text-xs text-snow/55" title={session.user.email}>{session.user.email}</span>
                 <span className="block text-[11px] font-semibold text-pink">{isSuper ? 'Super admin' : 'Admin'}</span>
               </span>
             </button>
-            <button onClick={() => go('account')} aria-label="Account settings" title="Account settings" className="text-snow/55 hover:text-snow"><Icon name="settings" className="h-5 w-5" /></button>
-            <button onClick={() => supabase.auth.signOut()} aria-label="Sign out" title="Sign out" className="text-snow/55 hover:text-snow"><Icon name="logout" className="h-5 w-5" /></button>
+            <button onClick={() => go('account')} aria-label="Account settings" title="Account settings" className="text-snow/55 hover:text-snow lg:hidden lg:group-hover/aside:block lg:group-focus-within/aside:block"><Icon name="settings" className="h-5 w-5" /></button>
+            <button onClick={() => supabase.auth.signOut()} aria-label="Sign out" title="Sign out" className="text-snow/55 hover:text-snow lg:hidden lg:group-hover/aside:block lg:group-focus-within/aside:block"><Icon name="logout" className="h-5 w-5" /></button>
           </div>
         </div>
       </aside>

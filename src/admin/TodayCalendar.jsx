@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { monthDays } from './Calendar'
 import { NewTaskModal } from './Projects'
@@ -34,6 +34,16 @@ export default function TodayCalendar({ tasks, user, isSuper, onChanged }) {
   const [error, setError] = useState('')
   const { team } = useTeam()
 
+  // The cards on the dashboard point here: "today", "upcoming" or "overdue".
+  useEffect(() => {
+    const show = (e) => {
+      setMine(true)
+      if (e.detail === 'today') { setOnly(null); setDay(todayStr()); setMonth(new Date(`${todayStr().slice(0, 7)}-01T00:00:00`)) } else setOnly(e.detail === 'upcoming' ? 'upcoming' : 'overdue')
+    }
+    window.addEventListener('dl:calendar', show)
+    return () => window.removeEventListener('dl:calendar', show)
+  }, [])
+
   const dated = (tasks || []).filter((t) => t.due_date && !t.archived_at && (!mine || isAssigned(t, user.id)))
   const byDay = {}
   const counts = { upcoming: 0, ongoing: 0, overdue: 0, completed: 0 }
@@ -57,7 +67,7 @@ export default function TodayCalendar({ tasks, user, isSuper, onChanged }) {
   const closeTask = () => { setOpenTask(null); onChanged() }
 
   return (
-    <section className={`${card} flex h-full min-w-0 flex-col p-4 md:p-6`}>
+    <section id="task-calendar" className={`${card} flex h-full min-w-0 scroll-mt-24 flex-col p-4 md:p-6`}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-xl font-bold tracking-[-0.03em]">Task calendar</h2>
         <div className="glass flex rounded-full p-1 text-sm font-semibold" role="group" aria-label="Whose tasks">

@@ -64,7 +64,7 @@ export function NotificationPanel({ notes, me, isSuper, onClose }) {
 
   return (
     <>
-      <div className="fixed inset-0 z-[90] flex justify-end bg-black/70 backdrop-blur-sm" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="fixed inset-0 z-[90] flex justify-end bg-black/80" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
         <aside role="dialog" aria-modal="true" aria-label="Notifications" className="h-full w-full max-w-md overflow-y-auto border-l border-white/12 bg-[#0a0b22] p-4 md:p-6">
           <div className="flex items-center justify-between gap-3">
             <h2 className="text-xl font-bold tracking-[-0.03em]">Notifications</h2>

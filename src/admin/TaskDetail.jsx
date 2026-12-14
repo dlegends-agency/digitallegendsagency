@@ -187,11 +187,11 @@ export default function TaskDetail({ task, projects, team, me, isSuper, onClose,
   const creator = person(t.created_by_email)
 
   return (
-    <div className="fixed inset-0 z-[100] flex justify-end bg-black/70 backdrop-blur-sm" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="fixed inset-0 z-[100] flex justify-end bg-black/80" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <motion.aside role="dialog" aria-modal="true" aria-label="Task details"
         initial={{ x: '100%' }} animate={{ x: 0 }} transition={{ type: 'spring', stiffness: 380, damping: 40 }}
         className="h-full w-full max-w-5xl overflow-y-auto border-l border-white/12 bg-[#0a0b22]">
-        <header className="sticky top-0 z-10 flex items-center justify-between gap-4 border-b border-white/10 bg-[#0a0b22]/95 px-4 py-3 backdrop-blur md:px-6 md:py-4">
+        <header className="sticky top-0 z-10 flex items-center justify-between gap-4 border-b border-white/10 bg-[#0a0b22] px-4 py-3 md:px-6 md:py-4">
           <p className="flex min-w-0 items-center gap-2 text-sm text-snow/55"><Icon name="folder" className="h-4 w-4 shrink-0" /><span className="truncate">{project?.name || 'Quick task'}</span></p>
           <div className="flex items-center gap-1"><BookmarkStar task={t} className="!h-9 !w-9 !text-xl" /><button onClick={onClose} aria-label="Close" className="grid h-9 w-9 place-items-center rounded-full text-snow/60 hover:bg-white/10 hover:text-snow"><Icon name="x" /></button></div>
         </header>

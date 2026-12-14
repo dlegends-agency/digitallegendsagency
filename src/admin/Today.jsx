@@ -140,7 +140,7 @@ function Skel({ className = '' }) { return <div className={`animate-pulse rounde
 
 function Panel({ title, sub, action, children, className = '', id }) {
   return (
-    <motion.section id={id} variants={{ hidden: { opacity: 0, y: 18 }, show: { opacity: 1, y: 0, transition: { duration: 0.6, ease } } }} className={`${card} scroll-mt-24 p-6 ${className}`}>
+    <motion.section id={id} variants={{ hidden: { opacity: 0, y: 18 }, show: { opacity: 1, y: 0, transition: { duration: 0.6, ease } } }} className={`${card} cv-auto scroll-mt-24 p-6 ${className}`}>
       <div className="flex items-start justify-between gap-4">
         <div><h2 className="text-lg font-bold tracking-[-0.03em]">{title}</h2>{sub && <p className="mt-0.5 text-xs text-snow/45">{sub}</p>}</div>
         {action}

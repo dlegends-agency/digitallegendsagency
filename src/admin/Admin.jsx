@@ -160,7 +160,7 @@ function Dashboard({ session, role }) {
 
   return (
     <div className="min-h-svh lg:pl-[76px]">
-      <div className="sticky top-0 z-40 flex items-center justify-between border-b border-white/10 bg-ink/90 px-4 py-3 backdrop-blur lg:hidden">
+      <div className="sticky top-0 z-40 flex items-center justify-between border-b border-white/10 bg-ink px-4 py-3 lg:hidden">
         <img src="/img/logo.webp" alt="Digital Legends Agency" className="h-8 w-auto" />
         <div className="flex gap-2">
           <button onClick={() => setShowNotes(true)} aria-label={`Notifications, ${notes.unread} unread`} className="relative grid h-10 w-10 place-items-center rounded-full glass">

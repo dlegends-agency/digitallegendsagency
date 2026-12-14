@@ -84,7 +84,7 @@ export function Modal({ title, onClose, children, wide = false }) {
     }
   }, [])
   return (
-    <div className="fixed inset-0 z-[100] grid place-items-center overflow-y-auto bg-black/70 p-4 backdrop-blur-sm" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="fixed inset-0 z-[100] grid place-items-center overflow-y-auto bg-black/80 p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div role="dialog" aria-modal="true" aria-label={title} className={`w-full ${wide ? 'max-w-2xl' : 'max-w-lg'} rounded-3xl border border-white/12 bg-[#0a0b22] p-6 shadow-2xl md:p-8`}>
         <div className="mb-6 flex items-center justify-between gap-4">
           <h2 className="text-xl font-bold tracking-[-0.03em]">{title}</h2>

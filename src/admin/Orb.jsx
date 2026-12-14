@@ -9,7 +9,6 @@ const MOODS = {
   speaking: { speed: 1.3, wild: 0.14, glow: 1.15, hue: 205 },
 }
 const RINGS = 6
-const STEPS = 220
 
 // Smooth, repeating noise around a circle, so every ring closes without a seam.
 const wave = (a, t, k) => Math.sin(a * 3 + t * 1.7 + k) * 0.45 + Math.sin(a * 7 - t * 2.3 + k * 2.1) * 0.3
@@ -25,7 +24,10 @@ export default function Orb({ state = 'idle', pulse, size = 260, className = '' 
   useEffect(() => {
     const canvas = ref.current
     const ctx = canvas.getContext('2d')
-    const ratio = Math.min(window.devicePixelRatio || 1, 2)
+    // Small orbs (such as the one on Today) need far fewer points and no glow filter, so they stay cheap.
+    const small = size <= 120
+    const STEPS = small ? 72 : 150
+    const ratio = Math.min(window.devicePixelRatio || 1, small ? 1.5 : 1.25)
     canvas.width = canvas.height = Math.round(size * ratio)
     ctx.scale(ratio, ratio)
     const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -33,8 +35,12 @@ export default function Orb({ state = 'idle', pulse, size = 260, className = '' 
     let frame = 0
     let last = performance.now()
     let t = 0
+    let shown = true // drawing stops while the orb is off screen or the tab is hidden
 
     function draw(now) {
+      if (!shown || document.hidden) { frame = 0; return }
+      // A small orb only needs 30 frames a second.
+      if (small && now - last < 30) { frame = requestAnimationFrame(draw); return }
       const dt = Math.min(0.05, (now - last) / 1000)
       last = now
       const target = MOODS[live.current.state] || MOODS.idle
@@ -71,9 +77,9 @@ export default function Orb({ state = 'idle', pulse, size = 260, className = '' 
         const fade = Math.min(1, (1 - r * 0.11) * mood.glow)
         ctx.strokeStyle = `hsla(${mood.hue - r * 3},100%,${56 + (r % 3) * 8}%,${fade})`
         ctx.lineWidth = Math.max(1, size * (r < 3 ? 0.013 : 0.006))
-        ctx.shadowColor = `hsl(${mood.hue},100%,55%)`
-        ctx.shadowBlur = 18
+        if (!small && r < 3) { ctx.shadowColor = `hsl(${mood.hue},100%,55%)`; ctx.shadowBlur = 10 }
         ctx.stroke()
+        ctx.shadowBlur = 0
         // A white-hot centre line on the inner arcs.
         if (r < 3) {
           ctx.strokeStyle = `hsla(${mood.hue - 20},100%,90%,${fade * 0.75})`
@@ -97,12 +103,16 @@ export default function Orb({ state = 'idle', pulse, size = 260, className = '' 
       ctx.fillRect(0, c - 1, size, 2)
       ctx.globalCompositeOperation = 'destination-out'
       ctx.fillStyle = 'rgba(0,0,0,0.28)'
-      for (let y = (now / 90) % 4; y < size; y += 4) ctx.fillRect(0, y, size, 1)
+      if (!small) for (let y = (now / 90) % 6; y < size; y += 6) ctx.fillRect(0, y, size, 1)
 
       if (!still) frame = requestAnimationFrame(draw)
     }
     frame = requestAnimationFrame(draw)
-    return () => cancelAnimationFrame(frame)
+    const wake = () => { if (shown && !document.hidden && !frame && !still) { last = performance.now(); frame = requestAnimationFrame(draw) } }
+    const look = new IntersectionObserver(([e]) => { shown = e.isIntersecting; wake() })
+    look.observe(canvas)
+    document.addEventListener('visibilitychange', wake)
+    return () => { cancelAnimationFrame(frame); look.disconnect(); document.removeEventListener('visibilitychange', wake) }
   }, [size])
 
   return <canvas ref={ref} style={{ width: size, height: size }} role="img" aria-label={`Donna is ${state}`} className={`max-w-full select-none ${className}`} />

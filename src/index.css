@@ -28,6 +28,7 @@ body {
 
 .h-display { letter-spacing: -0.05em; line-height: 0.96; font-weight: 700; }
 .h-section { letter-spacing: -0.045em; line-height: 1.0; font-weight: 600; }
+.cv-auto { content-visibility: auto; contain-intrinsic-size: auto 380px; }
 .glass { background: linear-gradient(180deg, rgba(255,255,255,.05), rgba(255,255,255,.015)); border: 1px solid rgba(255,255,255,.1); }
 .pill-white { background: linear-gradient(180deg,#fff,#e9e9ef); color: #030416; }
 

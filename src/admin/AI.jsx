@@ -340,7 +340,7 @@ export default function AI({ me }) {
 
       <div className={side ? 'lg:grid lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] lg:items-start lg:gap-8' : ''}>
       {/* Donna stays in view for the whole conversation. */}
-      <div className={`flex min-w-0 flex-col items-center py-3 text-center ${talking ? `sticky top-[65px] z-30 bg-ink/95 backdrop-blur ${side ? 'lg:top-4 lg:bg-transparent lg:backdrop-blur-none' : 'lg:top-0'}` : 'pt-6'}`}>
+      <div className={`flex min-w-0 flex-col items-center py-3 text-center ${talking ? `sticky top-[65px] z-30 bg-ink ${side ? 'lg:top-4 lg:bg-transparent ' : 'lg:top-0'}` : 'pt-6'}`}>
         <button type="button" onClick={talk} disabled={!voice.canListen && !voice.speaking} aria-label={voice.speaking ? 'Stop Donna speaking' : voice.listening ? 'I have finished speaking' : 'Talk to Donna'} className="max-w-full rounded-full disabled:cursor-default">
           <Orb state={mood} pulse={voice.pulse} size={orb} />
         </button>

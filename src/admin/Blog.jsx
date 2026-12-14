@@ -198,7 +198,7 @@ function PostEditor({ id, navigate, me }) {
 
   return (
     <div>
-      <div className="sticky top-0 z-30 -mx-4 mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-white/10 bg-ink/90 px-4 py-3 backdrop-blur md:-mx-10 md:px-10 lg:top-0">
+      <div className="sticky top-0 z-30 -mx-4 mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-white/10 bg-ink px-4 py-3 md:-mx-10 md:px-10 lg:top-0">
         <div className="flex items-center gap-3">
           <button onClick={() => { if (!dirty || window.confirm('Leave without saving your changes?')) navigate('#/blog') }} className="inline-flex items-center gap-2 text-sm text-snow/65 hover:text-snow"><Icon name="back" className="h-4 w-4" />Blog</button>
           <span className={`rounded-full px-3 py-1 text-xs font-semibold ${live ? 'bg-emerald-400/20 text-emerald-300' : 'bg-white/10 text-snow/60'}`}>{live ? 'Published' : 'Draft'}</span>

@@ -54,7 +54,7 @@ function Palette({ onClose, onOpenTask, navigate }) {
 
   let last = ''
   return (
-    <div className="fixed inset-0 z-[110] grid place-items-start justify-items-center bg-black/70 px-4 pt-[10vh] backdrop-blur-sm" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="fixed inset-0 z-[110] grid place-items-start justify-items-center bg-black/80 px-4 pt-[10vh]" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div role="dialog" aria-modal="true" aria-label="Search" onKeyDown={onKey} className="w-full max-w-xl overflow-hidden rounded-3xl border border-white/12 bg-[#0a0b22] shadow-2xl">
         <div className="flex items-center gap-3 border-b border-white/10 px-4">
           <Icon name="insights" className="h-5 w-5 shrink-0 text-snow/45" />
@@ -83,9 +83,9 @@ function Palette({ onClose, onOpenTask, navigate }) {
 }
 
 function StatusDot({ status }) {
-  if (status === 'done') return <span className="grid h-4 w-4 shrink-0 place-items-center rounded-full bg-emerald-400 text-ink"><Icon name="check" className="h-3 w-3" /></span>
+  if (status === 'done') return <span className="grid h-3.5 w-3.5 shrink-0 place-items-center rounded-full bg-emerald-400 text-ink"><Icon name="check" className="h-2.5 w-2.5" /></span>
   const ring = status === 'in_progress' ? 'border-violet' : status === 'blocked' ? 'border-amber-400' : 'border-sky'
-  return <span className={`relative h-4 w-4 shrink-0 rounded-full border-2 ${ring}`}>{status === 'in_progress' && <span className="absolute inset-0.5 rounded-full bg-violet" style={{ clipPath: 'inset(0 50% 0 0)' }} />}{status === 'blocked' && <span className="absolute inset-x-0.5 top-1/2 h-0.5 -translate-y-1/2 bg-amber-400" />}</span>
+  return <span className={`relative h-3.5 w-3.5 shrink-0 rounded-full border-2 ${ring}`}>{status === 'in_progress' && <span className="absolute inset-0.5 rounded-full bg-violet" style={{ clipPath: 'inset(0 50% 0 0)' }} />}{status === 'blocked' && <span className="absolute inset-x-0.5 top-1/2 h-0.5 -translate-y-1/2 bg-amber-400" />}</span>
 }
 
 // The bar across the top: search, and the tasks you bookmarked to keep close ("Active").
@@ -103,30 +103,30 @@ export default function TopBar({ me, isSuper, navigate }) {
   useEffect(() => { if (!message) return; const id = setTimeout(clear, 4500); return () => clearTimeout(id) }, [message, clear])
 
   return (
-    <div className="sticky top-[65px] z-30 border-b border-white/10 bg-ink/90 px-4 py-2.5 backdrop-blur md:px-10 lg:top-0">
-      <div className="flex items-center gap-3">
-        <button onClick={() => setSearching(true)} aria-label="Search" className="glass flex w-full min-w-0 max-w-xl items-center gap-3 rounded-2xl px-4 py-2.5 text-left text-sm text-snow/45 hover:bg-white/[0.07]">
-          <Icon name="insights" className="h-4 w-4 shrink-0" /><span className="min-w-0 flex-1 truncate">Search tasks, projects, docs and notes</span>
-          <kbd className="hidden shrink-0 rounded-md border border-white/15 px-1.5 py-0.5 text-[11px] sm:block">{isMac ? '⌘' : 'Ctrl'} K</kbd>
+    <div className="sticky top-[65px] z-30 transform-gpu border-b border-white/10 bg-ink px-4 py-1.5 md:px-10 lg:top-0">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 lg:flex-nowrap">
+        <button onClick={() => setSearching(true)} aria-label="Search" className="glass flex w-full min-w-0 items-center gap-2 rounded-xl px-3 py-1.5 text-left text-xs text-snow/45 hover:bg-white/[0.07] lg:w-64 lg:shrink-0">
+          <Icon name="insights" className="h-3.5 w-3.5 shrink-0" /><span className="min-w-0 flex-1 truncate">Search</span>
+          <kbd className="hidden shrink-0 rounded border border-white/15 px-1 py-px text-[10px] sm:block">{isMac ? '⌘' : 'Ctrl'} K</kbd>
         </button>
+        {ready && (
+          <div className="flex min-w-0 flex-1 items-center gap-2" aria-label="Bookmarked tasks">
+            <span className="shrink-0 text-[11px] font-semibold text-snow/50" title={`You can bookmark up to ${BOOKMARK_LIMIT} tasks`}>Active {items.length}/{BOOKMARK_LIMIT}</span>
+            {items.length ? (
+              <ul className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto [scrollbar-width:none]">
+                {items.map(({ task_id: id, task }) => (
+                  <li key={id} className={`flex min-w-0 max-w-[12rem] shrink-0 items-center gap-1.5 rounded-full border bg-white/[0.04] py-0.5 pl-2 pr-1 text-xs ${task.status === 'done' ? 'border-emerald-400/30' : 'border-white/12'}`}>
+                    <StatusDot status={task.status} />
+                    <button onClick={() => setOpenId(id)} title={task.title} className={`min-w-0 truncate ${task.status === 'done' ? 'text-snow/50 line-through' : ''}`}>{task.title}</button>
+                    <button onClick={() => toggle(id)} aria-label={`Remove bookmark ${task.title}`} className="grid h-4 w-4 shrink-0 place-items-center rounded-full text-snow/40 hover:bg-white/10 hover:text-snow"><Icon name="x" className="h-2.5 w-2.5" /></button>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="truncate text-[11px] text-snow/40">Press the ☆ on a task to keep it here.</p>}
+          </div>
+        )}
       </div>
-      {ready && (
-        <div className="mt-2 flex items-center gap-3" aria-label="Bookmarked tasks">
-          <span className="shrink-0 text-xs font-semibold text-snow/50" title={`You can bookmark up to ${BOOKMARK_LIMIT} tasks`}>Active {items.length}/{BOOKMARK_LIMIT}</span>
-          {items.length ? (
-            <ul className="flex min-w-0 flex-1 gap-2 overflow-x-auto pb-0.5 [scrollbar-width:none]">
-              {items.map(({ task_id: id, task }) => (
-                <li key={id} className={`flex min-w-0 max-w-[17rem] shrink-0 items-center gap-2 rounded-full border bg-white/[0.04] py-1.5 pl-3 pr-1.5 text-sm ${task.status === 'done' ? 'border-emerald-400/30' : 'border-white/12'}`}>
-                  <StatusDot status={task.status} />
-                  <button onClick={() => setOpenId(id)} title={task.title} className={`min-w-0 truncate ${task.status === 'done' ? 'text-snow/50 line-through' : ''}`}>{task.title}</button>
-                  <button onClick={() => toggle(id)} aria-label={`Remove bookmark ${task.title}`} className="grid h-5 w-5 shrink-0 place-items-center rounded-full text-snow/40 hover:bg-white/10 hover:text-snow"><Icon name="x" className="h-3 w-3" /></button>
-                </li>
-              ))}
-            </ul>
-          ) : <p className="truncate text-xs text-snow/40">Press the ☆ on a task to keep it here. You can keep {BOOKMARK_LIMIT}.</p>}
-        </div>
-      )}
-      {message && <p role="status" className="mt-2 text-xs text-amber-300">{message}</p>}
+      {message && <p role="status" className="mt-1 text-xs text-amber-300">{message}</p>}
       {searching && <Palette onClose={() => setSearching(false)} onOpenTask={setOpenId} navigate={navigate} />}
       {openId && <TaskOverlay taskId={openId} me={me} isSuper={isSuper} onClose={closeTask} />}
     </div>

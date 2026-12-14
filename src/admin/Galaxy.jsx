@@ -12,6 +12,21 @@ function seed(i, n) {
   return { x: Math.cos(a) * r * d, y: y * d, z: Math.sin(a) * r * d, vx: 0, vy: 0, vz: 0 }
 }
 
+// A soft round glow in one colour, made once and reused for every star of that colour.
+const sprites = new Map()
+function glow(colour) {
+  if (!sprites.has(colour)) {
+    const c = document.createElement('canvas')
+    c.width = c.height = 64
+    const g = c.getContext('2d')
+    const r = g.createRadialGradient(32, 32, 0, 32, 32, 32)
+    r.addColorStop(0, `${colour}aa`); r.addColorStop(0.35, `${colour}33`); r.addColorStop(1, `${colour}00`)
+    g.fillStyle = r; g.fillRect(0, 0, 64, 64)
+    sprites.set(colour, c)
+  }
+  return sprites.get(colour)
+}
+
 // One step of a force layout: stars push apart, links pull together, everything drifts to the middle.
 function step(points, links, heat) {
   const n = points.length
@@ -80,8 +95,9 @@ export default function Galaxy({ graph, selected, matches, onSelect }) {
     const watch = new ResizeObserver(size)
     watch.observe(wrap.current)
 
-    let frame, hovered = null, drag = null
+    let frame, hovered = null, drag = null, shown = true
     function draw() {
+      if (!shown || document.hidden) { frame = 0; return } // nothing to draw while it cannot be seen
       const v = view.current
       if (heat > 0.05) { step(points, links, heat); heat *= 0.985 }
       if (v.spin && !drag && !hovered) v.yaw += 0.0016
@@ -116,13 +132,12 @@ export default function Galaxy({ graph, selected, matches, onSelect }) {
         const on = lit(p.node.id)
         const colour = TYPES[p.node.type][1]
         ctx.globalAlpha = (on ? 1 : 0.14) * (p.node.dim ? 0.45 : 1) * Math.min(1, 0.35 + p.k * 0.65)
+        // The glow is a small picture drawn once per colour; a blur filter on every star each frame is far slower.
+        if (on) { const g = p.r * 4.5; ctx.drawImage(glow(colour), p.sx - g, p.sy - g, g * 2, g * 2) }
         ctx.fillStyle = colour
-        ctx.shadowColor = colour
-        ctx.shadowBlur = on ? p.r * 2.6 : 0
         ctx.beginPath(); ctx.arc(p.sx, p.sy, p.r, 0, Math.PI * 2); ctx.fill()
-        if (p.node.id === pickId) { ctx.shadowBlur = 0; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(p.sx, p.sy, p.r + 5, 0, Math.PI * 2); ctx.stroke(); ctx.lineWidth = 0.8 }
+        if (p.node.id === pickId) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(p.sx, p.sy, p.r + 5, 0, Math.PI * 2); ctx.stroke(); ctx.lineWidth = 0.8 }
       }
-      ctx.shadowBlur = 0
       // Names for the star in focus and its neighbours, otherwise for the biggest ones.
       ctx.font = '600 12px "DM Sans", system-ui, sans-serif'
       ctx.textAlign = 'center'
@@ -138,6 +153,10 @@ export default function Galaxy({ graph, selected, matches, onSelect }) {
       frame = requestAnimationFrame(draw)
     }
     frame = requestAnimationFrame(draw)
+    const wake = () => { if (shown && !document.hidden && !frame) frame = requestAnimationFrame(draw) }
+    const look = new IntersectionObserver(([e]) => { shown = e.isIntersecting; wake() })
+    look.observe(el)
+    document.addEventListener('visibilitychange', wake)
 
     const at = (e) => {
       const box = el.getBoundingClientRect()
@@ -161,7 +180,7 @@ export default function Galaxy({ graph, selected, matches, onSelect }) {
     el.addEventListener('pointerdown', down); el.addEventListener('pointermove', move); el.addEventListener('pointerup', up)
     el.addEventListener('pointercancel', up); el.addEventListener('pointerleave', leave); el.addEventListener('wheel', wheel, { passive: false })
     return () => {
-      cancelAnimationFrame(frame); watch.disconnect()
+      cancelAnimationFrame(frame); watch.disconnect(); look.disconnect(); document.removeEventListener('visibilitychange', wake)
       el.removeEventListener('pointerdown', down); el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up)
       el.removeEventListener('pointercancel', up); el.removeEventListener('pointerleave', leave); el.removeEventListener('wheel', wheel)
     }

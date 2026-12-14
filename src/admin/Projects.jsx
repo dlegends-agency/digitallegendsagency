@@ -11,6 +11,7 @@ import { MentionField } from './mentions'
 import { useCategories, useTeam, COLORS, COLOR_NAMES } from './data'
 import TaskDetail from './TaskDetail'
 import Calendar from './Calendar'
+import { BookmarkStar } from './bookmarks'
 import { TimerButton } from './timer'
 
 const pctDone = (tasks) => (tasks.length ? Math.round((tasks.filter((t) => t.status === 'done').length / tasks.length) * 100) : 0)
@@ -264,7 +265,7 @@ function TaskCard({ t, who, counts, onOpen, onLift, onDrag, onDrop, onMove, onAr
       <div className="mt-3 flex items-center gap-3 text-xs text-snow/50">
         {counts?.total > 0 && <span className={`flex items-center gap-1 ${counts.done === counts.total ? 'text-emerald-300' : ''}`}><Icon name="check" className="h-3.5 w-3.5" />{counts.done}/{counts.total}</span>}
         {counts?.comments > 0 && <span className="flex items-center gap-1"><Icon name="comment" className="h-3.5 w-3.5" />{counts.comments}</span>}
-        <span className="ml-auto"><TimerButton task={t} /></span>
+        <span className="ml-auto flex items-center gap-1"><BookmarkStar task={t} /><TimerButton task={t} /></span>
       </div>
       <div className="mt-3 flex min-w-0 items-center gap-2 border-t border-white/10 pt-3 text-xs">
         <AssigneeStack people={who} />

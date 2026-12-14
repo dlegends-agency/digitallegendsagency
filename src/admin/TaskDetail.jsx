@@ -6,6 +6,7 @@ import { checkFiles, loadFiles, uploadFiles, removeStored, addVideos, FileList, 
 import { assigneeIds, isAssigned, peopleOf, assigneeColumns, AssigneePicker } from './assignees'
 import { fmtMin } from './time'
 import { MentionField, MentionText } from './mentions'
+import { BookmarkStar } from './bookmarks'
 import { field, STATUSES, statusDot, Bar, Icon, Avatar, ErrorNote, fmtDate, fmtDateTime, isOverdue } from './ui'
 
 const lbl = 'block text-xs font-semibold uppercase tracking-[0.16em] text-snow/45'
@@ -192,7 +193,7 @@ export default function TaskDetail({ task, projects, team, me, isSuper, onClose,
         className="h-full w-full max-w-5xl overflow-y-auto border-l border-white/12 bg-[#0a0b22]">
         <header className="sticky top-0 z-10 flex items-center justify-between gap-4 border-b border-white/10 bg-[#0a0b22]/95 px-4 py-3 backdrop-blur md:px-6 md:py-4">
           <p className="flex min-w-0 items-center gap-2 text-sm text-snow/55"><Icon name="folder" className="h-4 w-4 shrink-0" /><span className="truncate">{project?.name || 'Quick task'}</span></p>
-          <button onClick={onClose} aria-label="Close" className="grid h-9 w-9 place-items-center rounded-full text-snow/60 hover:bg-white/10 hover:text-snow"><Icon name="x" /></button>
+          <div className="flex items-center gap-1"><BookmarkStar task={t} className="!h-9 !w-9 !text-xl" /><button onClick={onClose} aria-label="Close" className="grid h-9 w-9 place-items-center rounded-full text-snow/60 hover:bg-white/10 hover:text-snow"><Icon name="x" /></button></div>
         </header>
 
         <div className="grid gap-8 p-4 sm:p-6 md:p-8 lg:grid-cols-[1.7fr_1fr]">

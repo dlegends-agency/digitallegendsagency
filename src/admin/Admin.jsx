@@ -18,6 +18,8 @@ import AI from './AI'
 import Brain from './Brain'
 import { TimerProvider } from './timer'
 import { useNotifications, NotificationPanel } from './notifications'
+import { BookmarksProvider } from './bookmarks'
+import TopBar from './TopBar'
 
 function useNoIndex() {
   useEffect(() => {
@@ -212,6 +214,7 @@ function Dashboard({ session, role }) {
       </aside>
       {open && <button aria-label="Close menu" onClick={() => setOpen(false)} className="fixed inset-0 z-40 bg-black/60 lg:hidden" />}
 
+      <TopBar me={session.user} isSuper={isSuper} navigate={navigate} />
       <main className="w-full px-4 py-8 md:px-10 md:py-10">{page}</main>
       {showNotes && <NotificationPanel notes={notes} me={session.user} isSuper={isSuper} onClose={closeNotes} />}
     </div>
@@ -258,5 +261,5 @@ export default function Admin() {
       </div>
     )
   }
-  return <TimerProvider me={session.user}><Dashboard session={session} role={role} /></TimerProvider>
+  return <TimerProvider me={session.user}><BookmarksProvider><Dashboard session={session} role={role} /></BookmarksProvider></TimerProvider>
 }

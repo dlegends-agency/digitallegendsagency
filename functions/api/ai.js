@@ -14,6 +14,7 @@ import { aboutMe, teamProfiles, isOn } from '../_me.js'
 import { memory, MEMORY_SEARCH_TOOLS } from '../_memory.js'
 import { viewRules, VIEW_TOOL, readViews } from '../_views.js'
 import { compatSettings, stripThinking } from '../_compat.js'
+import { modelPlan, chat, shortName } from '../_models.js'
 
 const MAX_TASKS = 300
 const MAX_TASKS_SMALL = 120 // other models often have much smaller context windows
@@ -338,7 +339,7 @@ async function handle({ request, env }) {
     const system = `${SYSTEM}\n${MEMORY_RULES}${views ? `\n${viewRules()}` : ''}`
     const ask = env.ANTHROPIC_API_KEY
       ? await askClaude(env, { system, context, messages, tools: [...tools, ...MEMORY_SEARCH_TOOLS], search: mode === 'research', memory: recall })
-      : await askCompatible(env, { system, context, messages, tools: [...tools, ...MEMORY_SEARCH_TOOLS], memory: recall })
+      : await askCompatible(env, { system, context, messages, tools: [...tools, ...MEMORY_SEARCH_TOOLS], memory: recall, hard: !!mode || body.includeMeeting === true || messages.length > 8 || question.length > 400 || /\b(plan|analy[sz]e|propose|create|draft|summari[sz]e|compare|research)\b/i.test(question) })
     if (ask instanceof Response) return ask
 
     const { cut } = ask
@@ -351,7 +352,7 @@ async function handle({ request, env }) {
     const { updates, refused } = cut ? { updates: [], refused: 0 } : readUpdates(ask.calls, space, auth.user, admin.role)
     const memories = cut ? [] : readNotes(ask.calls)
     const left = refused ? `\n\n_${refused} suggested change${refused > 1 ? 's were' : ' was'} left out: those tasks are not yours. Ask a super admin._` : ''
-    return json({ reply: (cut ? `${reply}\n\n_The answer was cut off. Try asking for less at once._` : reply) + left, tasks, memories, docs, automations, updates, views: shown, you: { name: auth.user.user_metadata?.full_name || auth.user.email, role: admin.role }, sources: ask.sources || [], recalled: [...(recall?.used || []), ...brain.titles], meeting: meeting && { url: `https://docs.google.com/document/d/${meeting.id}/edit`, name: meeting.name, date: meeting.date, cut: meeting.cut, note: meeting.note } })
+    return json({ reply: (cut ? `${reply}\n\n_The answer was cut off. Try asking for less at once._` : reply) + left, tasks, memories, docs, automations, updates, views: shown, model: ask.model ? { name: shortName(ask.model), switched: (ask.switched || []).map(shortName) } : undefined, you: { name: auth.user.user_metadata?.full_name || auth.user.email, role: admin.role }, sources: ask.sources || [], recalled: [...(recall?.used || []), ...brain.titles], meeting: meeting && { url: `https://docs.google.com/document/d/${meeting.id}/edit`, name: meeting.name, date: meeting.date, cut: meeting.cut, note: meeting.note } })
   } catch (error) {
     console.error('ai', error)
     if (error instanceof ClaudeError) return json({ error: error.message }, error.status)
@@ -387,42 +388,36 @@ function keepAlive(work) {
 
 // Returns { reply, calls, cut }, or a ready error Response.
 
-// Any OpenAI-compatible service (OpenRouter and its free models by default). Looks things up in the memory the
-// same way Claude does, then answers. Returns { reply, calls, cut }, or a ready error Response.
-async function askCompatible(env, { system, context, messages, tools, memory }) {
+// Any OpenAI-compatible service (OpenRouter and its free models by default). Chooses a model to suit the question,
+// moves to another if one fails, looks things up in the memory like Claude does, then answers.
+// Returns { reply, calls, cut, model }, or a ready error Response.
+async function askCompatible(env, { system, context, messages, tools, memory, hard }) {
   const s = compatSettings(env)
   const small = env.AI_MAX_TOKENS ? Number(env.AI_MAX_TOKENS) : 8000
   const signal = AbortSignal.timeout(240000)
+  const plan = await modelPlan(env, s, hard)
   const turns = [{ role: 'system', content: `${system}\n\n${context}` }, ...messages]
   // Some services reject fields they do not know, so the internal flag is removed.
   const plain = tools.map((t) => ({ ...t, function: Object.fromEntries(Object.entries(t.function).filter(([k]) => k !== 'loose')) }))
   const calls = []
+  const skipped = new Set()
   let reply = ''
+  let model = ''
 
   for (let round = 0; round < 6; round++) {
-    const payload = JSON.stringify({ model: s.model, max_tokens: small, ...s.privacy, messages: turns, tools: plain })
-    let res, out, choice, status
-    // Free and shared models often fail for a moment; a second or third try usually lands on a working one.
-    for (let attempt = 1; ; attempt++) {
-      res = await fetch(`${s.base}/chat/completions`, { method: 'POST', signal, headers: s.headers, body: payload })
-      out = await res.json().catch(() => null)
-      choice = out?.choices?.[0]
-      status = res.ok && choice && !choice.error ? 200 : Number(res.ok ? out?.error?.code || choice?.error?.code || 502 : res.status)
-      if (![500, 502, 503].includes(status) || attempt === 3) break
-    }
-
-    if (status !== 200) {
-      const failure = out?.error || choice?.error || {}
-      const raw = failure.metadata?.raw
-      const detail = [failure.metadata?.provider_name, failure.message, typeof raw === 'string' ? raw : raw && JSON.stringify(raw)].filter(Boolean).join(': ').slice(0, 300)
-      console.error('ai', status, detail)
+    // The model that worked last goes first, so one answer stays with one model where it can.
+    const order = model ? [model, ...plan.filter((m) => m !== model)] : plan
+    const result = await chat(s, order, { max_tokens: small, ...s.privacy, messages: turns, tools: plain }, signal)
+    if (result.failed) {
+      const { status, detail, daily } = result.failed
       const said = detail ? ` The service said: ${detail}` : ''
       if (status === 401) return json({ error: 'The API key was rejected. Check AI_API_KEY in Cloudflare.' }, 424)
-      if (status === 402) return json({ error: 'The AI account is out of credits.' }, 424)
-      if (status === 404 || (status === 400 && /tool/i.test(detail))) return json({ error: `This model cannot be used here: it may not support tools, or no provider is available for it. Pick another ASSISTANT_MODEL, or add AI_ALLOW_DATA_COLLECTION=true for free models.${said}` }, 424)
-      if (status === 429) return json({ error: `The free model is busy or over its limit. Wait a minute and try again.${said}` }, 429)
-      return json({ error: `The AI model failed (error ${status}). Try again, or set a different ASSISTANT_MODEL.${said}` }, 424)
+      if (daily) return json({ error: `The free daily allowance on OpenRouter is used up. It resets each day, or add a little credit to OpenRouter to raise it.${said}` }, 429)
+      return json({ error: `None of the models answered (tried ${[...new Set([...skipped, ...(result.skipped || [])])].map(shortName).join(', ') || 'one'}). Wait a minute and try again.${said}` }, status === 429 ? 429 : 424)
     }
+    model = result.model
+    for (const m of result.skipped) skipped.add(m)
+    const choice = result.choice
     if (choice.finish_reason === 'content_filter' || choice.message?.refusal) return json({ error: 'The assistant could not help with that request.' }, 422)
 
     const message = choice.message || {}
@@ -430,7 +425,7 @@ async function askCompatible(env, { system, context, messages, tools, memory }) 
     const looking = asked.some((c) => memory.names.includes(c.function?.name))
     reply = stripThinking(message.content)
     calls.push(...asked.filter((c) => !memory.names.includes(c.function?.name)))
-    if (!looking) return { reply, calls, cut: choice.finish_reason === 'length' }
+    if (!looking) return { reply, calls, cut: choice.finish_reason === 'length', model, switched: [...skipped] }
 
     turns.push({ role: 'assistant', content: message.content || '', tool_calls: asked })
     for (const c of asked) {
@@ -439,5 +434,5 @@ async function askCompatible(env, { system, context, messages, tools, memory }) 
       turns.push({ role: 'tool', tool_call_id: c.id, content: memory.names.includes(c.function.name) ? await memory.run(c.function.name, input) : 'Noted. The person will be asked to approve it.' })
     }
   }
-  return { reply, calls, cut: false, unfinished: true }
+  return { reply, calls, cut: false, unfinished: true, model, switched: [...skipped] }
 }

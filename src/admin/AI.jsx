@@ -262,7 +262,7 @@ export default function AI({ me }) {
       // Long answers are streamed, so a late failure arrives as an error inside a successful response.
       if (!res.ok || out.error) throw new Error(out.error || 'Something went wrong.')
       // Saved to the chat it was asked in, even if you have moved to another one or left the page.
-      chats.commit(chatId, [...next, { role: 'assistant', content: out.reply, tasks: out.tasks, memories: out.memories, docs: out.docs, automations: out.automations, updates: out.updates, views: out.views, sources: out.sources, recalled: out.recalled, meeting: out.meeting }])
+      chats.commit(chatId, [...next, { role: 'assistant', content: out.reply, tasks: out.tasks, memories: out.memories, docs: out.docs, automations: out.automations, updates: out.updates, views: out.views, model: out.model, sources: out.sources, recalled: out.recalled, meeting: out.meeting }])
       // She answers aloud when you spoke to her, or when her voice is switched on.
       if (spoken || voice.voiceOn) voice.speak(out.reply || 'I have some suggestions for you to review.')
     } catch (e) {
@@ -380,6 +380,7 @@ export default function AI({ me }) {
               {m.docs?.length > 0 && <DocProposals docs={m.docs} me={me} done={m.savedDocs} onDone={(n) => chats.mark(chatId, i, 'savedDocs', n)} />}
               {m.automations?.length > 0 && <AutomationProposals automations={m.automations} done={m.turnedOn} onDone={(n) => chats.mark(chatId, i, 'turnedOn', n)} />}
               <Sources sources={m.sources} />
+              {m.model && <p hidden={!transcript} className="mt-2 text-xs text-snow/35">Answered by {m.model.name}{m.model.switched?.length ? `, after ${m.model.switched.join(' and ')} could not` : ''}</p>}
               {m.recalled?.length > 0 && <p className="mt-2 text-xs text-snow/40">Read from memory: {m.recalled.slice(0, 8).join(', ')}{m.recalled.length > 8 ? ` and ${m.recalled.length - 8} more` : ''}</p>}
             </div>
           )))}

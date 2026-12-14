@@ -180,7 +180,7 @@ function Hero({ user, m, navigate, onRefresh, spin }) {
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
           <h1 className="text-4xl font-bold tracking-[-0.045em] md:text-5xl">{greet}, {first}</h1>
-          <p className="mt-2 max-w-2xl text-lg leading-relaxed text-snow/60">
+          <p className="mt-2 text-base leading-relaxed text-snow/60 md:truncate md:text-lg">
             {!m ? 'Loading your day...' : (
               <>
                 {m.attention ? <>Stay on top of your priorities: <Strong tone={m.overdue ? 'text-pink' : undefined}>{m.attention} task{m.attention === 1 ? '' : 's'}</Strong> need attention{m.overdue ? `, ${m.overdue} overdue` : ' today'}</> : <>Nothing urgent on your list</>}

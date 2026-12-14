@@ -15,6 +15,7 @@ import Resources from './Resources'
 import Insights from './Insights'
 import Docs from './Docs'
 import AI from './AI'
+import SEO from './SEO'
 import Brain from './Brain'
 import { TimerProvider } from './timer'
 import { useNotifications, NotificationPanel } from './notifications'
@@ -94,6 +95,7 @@ const siteNav = [
   { to: 'enquiries', label: 'Enquiries', icon: 'inbox' },
   { to: 'blog', label: 'Blog', icon: 'pen' },
   { to: 'resources', label: 'Resources', icon: 'book' },
+  { to: 'seo', label: 'SEO', icon: 'search' },
   { to: 'analytics', label: 'Analytics', icon: 'chart' },
   { to: 'content', label: 'Site content', icon: 'doc' },
 ]
@@ -146,6 +148,7 @@ function Dashboard({ session, role }) {
   else if (route === 'projects' && seg[1]) page = <ProjectDetail id={seg[1]} navigate={navigate} key={seg[1]} me={session.user} isSuper={isSuper} />
   else if (route === 'projects') page = <Projects navigate={navigate} openNew={params.get('new')} key={hash} me={session.user} isSuper={isSuper} />
   else if (route === 'enquiries') page = <Enquiries onChanged={refreshBadge} />
+  else if (route === 'seo') page = <SEO />
   else if (route === 'analytics') page = <Analytics />
   else if (route === 'content') page = <Content />
   else if (route === 'resources') page = <Resources seg={seg} navigate={navigate} key={seg[1] || 'list'} />

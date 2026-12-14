@@ -16,6 +16,8 @@ export default function QuickLog({ compact = false }) {
   const [note, setNote] = useState('')
   const [custom, setCustom] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [projects, setProjects] = useState([])
+  const [project, setProject] = useState(() => localStorage.getItem('dl:log-project') || '')
 
   const load = useCallback(async () => {
     const { data, error } = await fetchEntries(addDays(today(), -90))
@@ -26,6 +28,7 @@ export default function QuickLog({ compact = false }) {
     window.addEventListener('dl:time-changed', load)
     return () => window.removeEventListener('dl:time-changed', load)
   }, [load])
+  useEffect(() => { supabase.from('projects').select('id,name').order('name').then(({ data }) => setProjects(data || [])) }, [])
   useEffect(() => { if (!cat && cats.categories.length) setCat(cats.categories[0].name) }, [cats.categories, cat])
 
   const colorOf = (name) => COLORS[cats.categories.find((c) => c.name === name)?.color] || 'bg-snow/50'
@@ -40,9 +43,9 @@ export default function QuickLog({ compact = false }) {
   async function add(minutes) {
     if (!minutes || minutes < 1 || minutes > 1440) { setError('Enter between 1 minute and 24 hours.'); return }
     setBusy(true); setError('')
-    const { data, error } = await supabase.from('time_entries').insert({ entry_date: today(), minutes, category: cat, note: note.trim() || null }).select().single()
+    const { data, error } = await supabase.from('time_entries').insert({ entry_date: today(), minutes, category: cat, note: note.trim() || null, ...(project ? { project_id: project } : {}) }).select().single()
     setBusy(false)
-    if (error) { setError(needsSetup(error.message) ? setupMessage : error.message); return }
+    if (error) { setError(/project_id/.test(error.message) ? 'Project tracking is not set up yet. Run supabase/add-time-project.sql in the Supabase SQL Editor.' : needsSetup(error.message) ? setupMessage : error.message); return }
     setEntries((es) => [data, ...(es || [])]); setNote(''); setCustom(false)
   }
   async function remove(id) {
@@ -72,6 +75,10 @@ export default function QuickLog({ compact = false }) {
               </button>
             ))}
           </div>
+          <select value={project} onChange={(e) => { setProject(e.target.value); localStorage.setItem('dl:log-project', e.target.value) }} aria-label="Project" className={`${field} mt-4 py-2 text-sm`}>
+            <option value="">No project</option>
+            {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
           <div className="mt-4 flex flex-wrap gap-2">
             {QUICK.map(([mins, l]) => <button key={l} disabled={busy || !cat} onClick={() => add(mins)} className="rounded-full border border-white/15 px-5 py-2 font-mono text-sm font-semibold hover:border-pink hover:bg-pink/10 disabled:opacity-50">{l}</button>)}
             <button onClick={() => setCustom(!custom)} className={`rounded-full border px-5 py-2 font-mono text-sm font-semibold ${custom ? 'border-snow bg-white/10' : 'border-white/15 hover:border-white/40'}`}>Custom</button>
@@ -94,7 +101,7 @@ export default function QuickLog({ compact = false }) {
             {m.list.map((e) => (
               <li key={e.id} className="flex items-center gap-3 py-3">
                 <span className={`h-2 w-2 shrink-0 rounded-full ${colorOf(e.category)}`} />
-                <span className="min-w-0 flex-1"><span className="block truncate font-semibold">{e.category}</span>{e.note && <span className="block truncate text-xs text-snow/50">{e.note}</span>}</span>
+                <span className="min-w-0 flex-1"><span className="block truncate font-semibold">{e.category}</span>{(e.project_id || e.note) && <span className="block truncate text-xs text-snow/50">{[projects.find((p) => p.id === e.project_id)?.name, e.note].filter(Boolean).join(' · ')}</span>}</span>
                 <span className="font-mono text-sm">{fmtMin(e.minutes)}</span>
                 <button onClick={() => remove(e.id)} aria-label="Delete entry" className="text-snow/35 hover:text-pink"><Icon name="trash" className="h-4 w-4" /></button>
               </li>

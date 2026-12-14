@@ -23,7 +23,7 @@ export async function syncAll(onProgress, rounds = 15) {
 }
 
 // A quiet catch-up, at most once per browser session.
-export function syncQuietly() {
-  try { if (sessionStorage.getItem('dl_memory_synced')) return; sessionStorage.setItem('dl_memory_synced', '1') } catch { return }
+export function syncQuietly(force = false) {
+  try { if (!force && sessionStorage.getItem('dl_memory_synced')) return; sessionStorage.setItem('dl_memory_synced', '1') } catch { return }
   once().catch(() => {})
 }

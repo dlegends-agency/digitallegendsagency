@@ -214,7 +214,8 @@ export default function AI({ me }) {
   const [showHistory, setShowHistory] = useState(false)
   const [asking, setAsking] = useState(null) // the question waiting for an answer
   const [input, setInput] = useState('')
-  useEffect(() => { syncQuietly() }, [])
+  // New meeting notes are picked up when Donna opens, then every 10 minutes while she stays open.
+  useEffect(() => { syncQuietly(true); const id = setInterval(() => syncQuietly(true), 10 * 60e3); return () => clearInterval(id) }, [])
   const [includeMeeting, setIncludeMeeting] = useState(false)
   const [projects, setProjects] = useState([])
   const { team } = useTeam()

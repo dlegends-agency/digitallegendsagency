@@ -7,7 +7,7 @@
 // Everything is read with the signed-in person's own Supabase token, so row-level security still applies.
 import { createClient } from '@supabase/supabase-js'
 import { SUPABASE_URL, SUPABASE_KEY } from '../_shared.js'
-import { meetingDoc, dateIn, DriveError } from '../_drive.js'
+import { meetingDoc, dateIn, syncMeetings, DriveError } from '../_drive.js'
 import { brainContext, clean } from '../_brain.js'
 import { askClaude, ClaudeError } from '../_claude.js'
 import { aboutMe, teamProfiles, isOn } from '../_me.js'
@@ -293,6 +293,11 @@ async function handle({ request, env }) {
   return keepAlive(async () => {
   try {
     const today = /^\d{4}-\d{2}-\d{2}$/.test(body.today) ? body.today : new Date().toISOString().slice(0, 10)
+    // New meeting notes are copied into memory automatically: at most every 10 minutes, and never for longer than 8 seconds.
+    if (env.GOOGLE_SERVICE_ACCOUNT && env.MEETINGS_FOLDER_ID) {
+      const last = (await db.from('meeting_notes').select('synced_at').order('synced_at', { ascending: false }).limit(1)).data?.[0]?.synced_at
+      if (!last || Date.now() - Date.parse(last) > 10 * 60e3) await Promise.race([syncMeetings(env, db, 3).catch((e) => console.error('auto sync', e.message)), new Promise((r) => setTimeout(r, 8000))])
+    }
     const space = await workspace(env, db, today)
     let context = space.text + await aboutMe(env, db, auth.user, admin.role, space, today)
     // A free model's provider may keep what it is sent, so meetings, docs and chats stay out of its reach
@@ -303,7 +308,7 @@ async function handle({ request, env }) {
     const linked = question.match(/docs\.google\.com\/document\/(?:u\/\d+\/)?d\/([\w-]+)/)?.[1]
     let meeting = null
     if (heldBack.has('meeting') && (body.includeMeeting === true || linked)) context += '\n<meeting_note>Meeting notes are not shared with this assistant.</meeting_note>'
-    else if (body.includeMeeting === true || linked || (/meeting/i.test(question) && dateIn(question, today))) {
+    else if (body.includeMeeting === true || linked || (/meeting/i.test(question) && (dateIn(question, today) || /\b(latest|newest|recent|recently|last|new|newest|today|yesterday)\b/i.test(question)))) {
       // Claude can take a much longer document than the free services.
       meeting = await meetingDoc(env, { linkedId: linked, question, today, maxChars: env.ANTHROPIC_API_KEY ? 150000 : 60000 })
       context += `\n<meeting_documents_available>\n${meeting.recent.join('\n')}\n</meeting_documents_available>`

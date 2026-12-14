@@ -159,10 +159,11 @@ function CalendarConnect({ onSynced }) {
   const [busy, setBusy] = useState('')
   const [note, setNote] = useState('')
   const [error, setError] = useState('')
+  const [offline, setOffline] = useState('')
 
   useEffect(() => {
     let live = true
-    calendarApi({ action: 'status' }).then((r) => { if (live) { setInfo(r); setCalendar(r.calendar || r.yourEmail || '') } }).catch(() => {})
+    calendarApi({ action: 'status' }).then((r) => { if (live) { setInfo(r); setCalendar(r.calendar || r.yourEmail || '') } }).catch((e) => { if (live) setOffline(e.message) })
     return () => { live = false }
   }, [])
 
@@ -192,10 +193,10 @@ function CalendarConnect({ onSynced }) {
               <li>Add <button onClick={() => navigator.clipboard?.writeText(info.serviceEmail)} title="Copy" className="break-all rounded bg-white/10 px-1.5 py-0.5 font-mono text-snow">{info.serviceEmail}</button> with <b>See all event details</b>.</li>
               <li>Enter your calendar's email below and press Connect.</li>
             </ol>
-          ) : <p>Google is not connected on this site yet (GOOGLE_SERVICE_ACCOUNT is missing).</p>}
+          ) : <p>{offline || 'Google is not connected on this site yet (GOOGLE_SERVICE_ACCOUNT is missing).'}</p>}
           <form onSubmit={(e) => { e.preventDefault(); run('link', { action: 'link', calendar }, (r) => `Connected. Synced ${plural(r.events)}.`) }} className="mt-2 flex flex-wrap gap-2">
             <input value={calendar} onChange={(e) => setCalendar(e.target.value)} type="email" required placeholder="you@gmail.com" aria-label="Google Calendar email" className="min-w-0 flex-1 rounded-xl border border-white/12 bg-white/[0.04] px-3 py-1.5 outline-none focus:border-white/40" />
-            <button disabled={!!busy} className="pill-white rounded-full px-4 py-1.5 font-semibold disabled:opacity-50">{busy === 'link' ? 'Connecting...' : linked ? 'Change' : 'Connect'}</button>
+            <button disabled={!!busy || !info?.serviceEmail} className="pill-white rounded-full px-4 py-1.5 font-semibold disabled:opacity-50">{busy === 'link' ? 'Connecting...' : linked ? 'Change' : 'Connect'}</button>
             {linked && <button type="button" disabled={!!busy} onClick={() => window.confirm('Disconnect Google Calendar and remove its meetings from here?') && run('unlink', { action: 'unlink' }, () => 'Disconnected.')} className="rounded-full border border-white/15 px-4 py-1.5 hover:bg-white/10">Disconnect</button>}
           </form>
         </div>

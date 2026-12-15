@@ -88,11 +88,14 @@ function ProjectModal({ project, cats, onClose, onSaved, onDeleted }) {
       category: String(f.get('category')) || null,
       due_date: f.get('due_date') || null,
     }
+    // Only sent when used, so projects still save before supabase/add-project-website.sql has been run.
+    const website = String(f.get('website') || '').trim()
+    if (website || project?.website) row.website = website || null
     setBusy(true); setError('')
     const q = project ? supabase.from('projects').update(row).eq('id', project.id).select().single() : supabase.from('projects').insert(row).select().single()
     const { data, error } = await q
     setBusy(false)
-    if (error) setError(/projects_description_check/.test(error.message) ? 'To save more than 5,000 characters, run supabase/longer-project-description.sql in the Supabase SQL Editor.' : error.message); else onSaved(data)
+    if (error) setError(/column .*website|website.*column/i.test(error.message) ? 'To save a website, run supabase/add-project-website.sql in the Supabase SQL Editor.' : /projects_description_check/.test(error.message) ? 'To save more than 5,000 characters, run supabase/longer-project-description.sql in the Supabase SQL Editor.' : error.message); else onSaved(data)
   }
   async function remove() {
     if (!window.confirm('Delete this project and all of its tasks permanently?')) return
@@ -114,6 +117,7 @@ function ProjectModal({ project, cats, onClose, onSaved, onDeleted }) {
             </div>
             <label className={label}>Due date<input name="due_date" type="date" defaultValue={project?.due_date || ''} className={`${field} mt-2 normal-case tracking-normal`} /></label>
           </div>
+          <label className={label}>Website (for the SEO report)<input name="website" maxLength={300} defaultValue={project?.website || ''} placeholder="e.g. clientsite.com" className={`${field} mt-2 normal-case tracking-normal`} /></label>
           <label className={label}>Description<textarea name="description" rows={12} maxLength={20000} defaultValue={project?.description || ''} className={`${field} mt-2 resize-y normal-case leading-relaxed tracking-normal`} /></label>
           <ErrorNote error={error} />
           <div className="mt-2 flex items-center justify-between gap-3">

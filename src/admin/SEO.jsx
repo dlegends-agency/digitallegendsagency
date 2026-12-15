@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { supabase } from '../lib/supabase'
-import { btnGhost, card, ErrorNote, Icon, PageHeader } from './ui'
+import { btnGhost, card, ErrorNote, Icon, Modal, PageHeader } from './ui'
 
 const lbl = 'text-xs font-semibold uppercase tracking-[0.16em] text-snow/45'
 const RANGES = [[7, '7 days'], [28, '28 days'], [90, '90 days']]
 const num = (n) => Math.round(n).toLocaleString('en-GB')
-const niceSite = (u) => u.replace(/^sc-domain:/, '').replace(/^https?:\/\//, '').replace(/\/$/, '')
 
 async function api(body) {
   const { data } = await supabase.auth.getSession()
@@ -47,34 +46,117 @@ function Spark({ series }) {
   return <svg viewBox={`0 0 ${W} ${H}`} className="h-9 w-[150px]" aria-hidden="true">{line(2, 'rgba(255,255,255,.35)')}{line(1, '#5aa9ff')}</svg>
 }
 
-function Detail({ site }) {
+const host = (u = '') => u.replace(/^sc-domain:/, '').replace(/^https?:\/\//i, '').replace(/^www\./i, '').replace(/[/?#].*$/, '').toLowerCase()
+const RANGES2 = [[7, 'Last 7 stored days'], [28, 'Last 28 stored days'], [90, 'Last 90 stored days']]
+const RANKS = [['all', 'All rankings'], ['3', 'Average top 3'], ['10', 'Average top 10'], ['20', 'Average top 20'], ['21', 'Average below 20']]
+const TRENDS = [['both', 'Trend: clicks + impressions'], ['clicks', 'Trend: clicks'], ['impressions', 'Trend: impressions']]
+const selectCls = 'rounded-xl border border-white/12 bg-white/[0.04] px-3 py-2.5 text-sm outline-none focus:border-white/40'
+const dayLabel = (d) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '–')
+
+// Clicks and impressions each get their own scale (0 to the labelled peak), like the reference table.
+function TrendSpark({ series, mode = 'both', width = 220, height = 54, labels = true }) {
+  if (series.length < 2) return <span className="text-xs text-snow/30">No data</span>
+  const peak = (i) => Math.max(1, ...series.map((r) => r[i]))
+  const line = (i, color, dash) => {
+    const max = peak(i)
+    return <polyline fill="none" stroke={color} strokeWidth="1.6" strokeLinejoin="round" strokeDasharray={dash} points={series.map((r, k) => `${((k / (series.length - 1)) * width).toFixed(1)},${(height - 3 - (r[i] / max) * (height - 8)).toFixed(1)}`).join(' ')} />
+  }
+  return (
+    <div style={{ width }}>
+      {labels && <div className="flex justify-between text-[10px] text-snow/45"><span className={mode === 'impressions' ? 'invisible' : 'text-sky'}>Clicks {num(peak(1))}</span><span className={mode === 'clicks' ? 'invisible' : ''}>Impr. {num(peak(2))}</span></div>}
+      <svg viewBox={`0 0 ${width} ${height}`} width={width} height={height} aria-hidden="true">
+        <line x1="0" x2={width} y1={height - 1} y2={height - 1} stroke="rgba(255,255,255,.12)" />
+        {mode !== 'clicks' && line(2, 'rgba(255,255,255,.55)', '2 3')}
+        {mode !== 'impressions' && line(1, '#5aa9ff')}
+      </svg>
+      {labels && <p className="text-[10px] text-snow/40">{dayLabel(series[0][0]).replace(/ \d{4}$/, '')} – {dayLabel(series[series.length - 1][0])}</p>}
+    </div>
+  )
+}
+
+// Large daily chart for the report, with a hover read-out.
+function BigChart({ series }) {
+  const [hover, setHover] = useState(null)
+  if (series.length < 2) return <p className="text-sm text-snow/50">Not enough days stored yet.</p>
+  const W = 800, H = 220, P = 6
+  const peak = (i) => Math.max(1, ...series.map((r) => r[i]))
+  const x = (k) => P + (k / (series.length - 1)) * (W - 2 * P)
+  const y = (i, v) => H - 18 - (v / peak(i)) * (H - 34)
+  const path = (i) => series.map((r, k) => `${x(k).toFixed(1)},${y(i, r[i]).toFixed(1)}`).join(' ')
+  const point = hover === null ? null : series[hover]
+  return (
+    <div>
+      <div className="mb-2 flex flex-wrap items-center gap-x-5 gap-y-1 text-xs">
+        <span className="text-sky">— Clicks (peak {num(peak(1))})</span><span className="text-snow/60">··· Impressions (peak {num(peak(2))})</span>
+        <span className="ml-auto min-h-4 tabular-nums text-snow/70">{point ? `${dayLabel(point[0])} · ${num(point[1])} clicks · ${num(point[2])} impressions · position ${point[3] || '–'}` : 'Move over the chart for a day'}</span>
+      </div>
+      <svg viewBox={`0 0 ${W} ${H}`} className="h-56 w-full" role="img" aria-label="Daily clicks and impressions" onMouseLeave={() => setHover(null)} onMouseMove={(e) => { const r = e.currentTarget.getBoundingClientRect(); setHover(Math.max(0, Math.min(series.length - 1, Math.round(((e.clientX - r.left) / r.width * W - P) / (W - 2 * P) * (series.length - 1))))) }}>
+        {[0.25, 0.5, 0.75].map((f) => <line key={f} x1="0" x2={W} y1={H - 18 - f * (H - 34)} y2={H - 18 - f * (H - 34)} stroke="rgba(255,255,255,.07)" />)}
+        <line x1="0" x2={W} y1={H - 18} y2={H - 18} stroke="rgba(255,255,255,.15)" />
+        <polyline fill="none" stroke="rgba(255,255,255,.5)" strokeWidth="1.6" strokeDasharray="2 4" points={path(2)} />
+        <polyline fill="none" stroke="#5aa9ff" strokeWidth="2" strokeLinejoin="round" points={path(1)} />
+        {point && <><line x1={x(hover)} x2={x(hover)} y1="4" y2={H - 18} stroke="rgba(255,255,255,.3)" /><circle cx={x(hover)} cy={y(1, point[1])} r="4" fill="#5aa9ff" /></>}
+        <text x="0" y={H - 3} fontSize="11" fill="rgba(255,255,255,.45)">{dayLabel(series[0][0])}</text>
+        <text x={W} y={H - 3} fontSize="11" textAnchor="end" fill="rgba(255,255,255,.45)">{dayLabel(series[series.length - 1][0])}</text>
+      </svg>
+    </div>
+  )
+}
+
+function Report({ row, onClose, initialRange }) {
+  const [range, setRange] = useState(initialRange)
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
+  const site = row.site_url
   useEffect(() => { let live = true; api({ action: 'detail', site }).then((d) => live && setData(d)).catch((e) => live && setError(e.message)); return () => { live = false } }, [site])
+  const m = useMemo(() => summarise(row.days, range), [row.days, range])
   const List = ({ title, rows }) => (
     <div className="min-w-0">
       <p className={lbl}>{title}</p>
       <ul className="mt-2 grid gap-1">
-        {rows.map((r) => <li key={r.key} className="flex items-center gap-3 rounded-lg bg-white/[0.04] px-3 py-1.5 text-sm"><span className="min-w-0 flex-1 truncate" title={r.key}>{r.key.replace(/^https?:\/\/[^/]+/, '') || '/'}</span><span className="shrink-0 tabular-nums text-sky">{num(r.clicks)}</span><span className="w-14 shrink-0 text-right tabular-nums text-snow/45">#{r.position}</span></li>)}
+        <li className="flex items-center gap-3 px-3 text-[11px] uppercase tracking-wider text-snow/35"><span className="flex-1">{title.startsWith('Top searches') ? 'Search' : 'Page'}</span><span className="w-12 text-right">Clicks</span><span className="w-16 text-right">Impr.</span><span className="w-12 text-right">Pos.</span></li>
+        {rows.map((r) => <li key={r.key} className="flex items-center gap-3 rounded-lg bg-white/[0.04] px-3 py-1.5 text-sm"><span className="min-w-0 flex-1 truncate" title={r.key}>{r.key.replace(/^https?:\/\/[^/]+/, '') || '/'}</span><span className="w-12 text-right tabular-nums text-sky">{num(r.clicks)}</span><span className="w-16 text-right tabular-nums text-snow/60">{num(r.impressions)}</span><span className="w-12 text-right tabular-nums text-snow/45">{r.position}</span></li>)}
         {!rows.length && <li className="text-sm text-snow/50">Nothing yet.</li>}
       </ul>
     </div>
   )
+  const stats = [
+    ['Search clicks', num(m.clicks), <Change now={m.clicks} before={m.prev.clicks} />],
+    ['Impressions', num(m.impressions), <Change now={m.impressions} before={m.prev.impressions} />],
+    ['Click-through rate', `${(m.ctr * 100).toFixed(1)}%`, <Change now={m.ctr * 100} before={m.prev.ctr * 100} unit="" />],
+    ['Average position', m.position ? m.position.toFixed(1) : '–', <Change now={m.position} before={m.prev.position} invert unit="" />],
+  ]
   return (
-    <div className="border-t border-white/10 bg-white/[0.02] p-4">
-      <ErrorNote error={error} />
-      {!data && !error ? <p className="text-sm text-snow/50">Loading searches...</p> : data && (
-        <div className="grid gap-6 lg:grid-cols-2"><List title="Top searches · clicks · position" rows={data.queries} /><List title="Top pages · clicks · position" rows={data.pages} /></div>
-      )}
-    </div>
+    <Modal title={row.project ? `${row.project.name} · SEO report` : `${host(site)} · SEO report`} onClose={onClose} wide="xl">
+      <div className="flex flex-wrap items-center gap-3 text-sm text-snow/60">
+        <a href={`https://${host(site)}`} target="_blank" rel="noreferrer noopener" className="text-sky hover:underline">{host(site)}</a>
+        <span>{site.startsWith('sc-domain:') ? 'Domain property' : 'URL prefix'} · {row.permission || 'access unknown'}</span>
+        <span>Stored through {dayLabel(row.days.map((d) => d[0]).sort().pop())}</span>
+        {row.project && <a href={`#/projects/${row.project.id}`} onClick={onClose} className="font-semibold text-sky hover:underline">Open project →</a>}
+        <div className="ml-auto flex gap-1 rounded-full border border-white/10 p-1" role="radiogroup" aria-label="Report range">
+          {RANGES.map(([n, l]) => <button key={n} role="radio" aria-checked={range === n} onClick={() => setRange(n)} className={`rounded-full px-3 py-1 text-xs font-semibold ${range === n ? 'bg-snow text-ink' : 'text-snow/60 hover:text-snow'}`}>{l}</button>)}
+        </div>
+      </div>
+      <div className="mt-5 grid gap-3 sm:grid-cols-4">
+        {stats.map(([l, v, c]) => <div key={l} className="rounded-2xl border border-white/10 bg-white/[0.03] p-4"><p className={lbl}>{l}</p><p className="mt-2 flex items-baseline gap-2 text-3xl font-bold tracking-[-0.04em]">{v}<span className="text-xs font-semibold">{c}</span></p><p className="mt-1 text-[11px] text-snow/35">vs the {range} days before</p></div>)}
+      </div>
+      <div className="mt-5 rounded-2xl border border-white/10 bg-white/[0.02] p-4"><BigChart series={m.series} /></div>
+      <div className="mt-5"><ErrorNote error={error} />
+        {!data && !error ? <p className="text-sm text-snow/50">Loading searches and pages...</p> : data && <div className="grid gap-6 lg:grid-cols-2"><List title="Top searches · last 30 days" rows={data.queries} /><List title="Top pages · last 30 days" rows={data.pages} /></div>}
+      </div>
+    </Modal>
   )
 }
 
 export default function SEO() {
   const [sites, setSites] = useState(null)
+  const [projects, setProjects] = useState([])
   const [range, setRange] = useState(28)
   const [find, setFind] = useState('')
-  const [open, setOpen] = useState('')
+  const [scope, setScope] = useState('all')
+  const [rank, setRank] = useState('all')
+  const [trend, setTrend] = useState('both')
+  const [report, setReport] = useState(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [note, setNote] = useState('')
@@ -84,6 +166,10 @@ export default function SEO() {
   const load = useCallback(async () => {
     const { data, error } = await supabase.from('seo_sites').select('*').order('site_url')
     if (error) { setError(/schema cache|does not exist|PGRST205|permission denied/i.test(error.message) ? 'The SEO page is not set up yet. Run supabase/add-seo.sql in the Supabase SQL Editor.' : error.message); setSites([]) } else { setError(''); setSites(data) }
+    // A project is linked to a site by its Website field. Before add-project-website.sql is run, nothing is linked.
+    const withSite = await supabase.from('projects').select('id,name,website')
+    if (!withSite.error) setProjects(withSite.data || [])
+    else { const plain = await supabase.from('projects').select('id,name'); setProjects(plain.data || []) }
   }, [])
   const refresh = useCallback(async () => {
     setBusy(true); setError(''); setNote('')
@@ -99,29 +185,43 @@ export default function SEO() {
   useEffect(() => { load() }, [load])
   useEffect(() => { calendarRobot().then(setRobot).catch(() => {}) }, [])
 
-  const rows = useMemo(() => (sites || []).filter((s) => !find || s.site_url.toLowerCase().includes(find.toLowerCase())).map((s) => ({ ...s, m: summarise(s.days, range) })).sort((a, b) => b.m.clicks - a.m.clicks), [sites, find, range])
-  const total = useMemo(() => rows.reduce((a, r) => ({ clicks: a.clicks + r.m.clicks, impressions: a.impressions + r.m.impressions, pc: a.pc + r.m.prev.clicks }), { clicks: 0, impressions: 0, pc: 0 }), [rows])
+  const all = useMemo(() => {
+    const byHost = new Map(projects.filter((p) => p.website).map((p) => [host(p.website), p]))
+    return (sites || []).map((s) => ({ ...s, project: byHost.get(host(s.site_url)) || null, m: summarise(s.days, range) }))
+  }, [sites, projects, range])
+  const rows = useMemo(() => all.filter((r) => {
+    if (find && !`${r.site_url} ${r.project?.name || ''}`.toLowerCase().includes(find.toLowerCase())) return false
+    if (scope === 'linked' && !r.project) return false
+    if (scope === 'unlinked' && r.project) return false
+    const pos = r.m.position
+    if (rank === '21') return pos > 20
+    if (rank !== 'all') return pos > 0 && pos <= Number(rank)
+    return true
+  }).sort((a, b) => (a.project?.name || host(a.site_url)).localeCompare(b.project?.name || host(b.site_url))), [all, find, scope, rank])
+  const totals = useMemo(() => rows.reduce((a, r) => ({ clicks: a.clicks + r.m.clicks, impressions: a.impressions + r.m.impressions, pc: a.pc + r.m.prev.clicks }), { clicks: 0, impressions: 0, pc: 0 }), [rows])
   const age = sites?.length ? new Date(Math.min(...sites.map((s) => +new Date(s.fetched_at)))) : null
   const stale = !age || Date.now() - age > 864e5
+  const linked = all.filter((r) => r.project).length
 
   // Opening the page refreshes it once a day, so the numbers stay current without anyone pressing a button.
   useEffect(() => { if (sites && stale && !busy && !error) refresh() }, [sites]) // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div>
-      <PageHeader title="SEO" sub="Every Google Search Console property in one place.">
+      <PageHeader title="SEO" sub="Search trends across your clients and projects.">
         <button onClick={refresh} disabled={busy} className={btnGhost}><Icon name="refresh" className={`h-4 w-4 ${busy ? 'animate-spin' : ''}`} />{busy ? 'Refreshing...' : 'Refresh'}</button>
       </PageHeader>
       <ErrorNote error={error} />
       {note && <p role="status" className="mb-3 text-sm text-emerald-300">{note}</p>}
 
-      <p className="text-xs text-snow/45">{age ? `Saved ${age.toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })} · refreshes daily when opened` : 'No data yet'} · Google Search Console</p>
+      <p className="text-xs text-snow/45">{age ? `Saved overview ${age.toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })} · Shared across staff · refreshes daily when opened.` : 'No data yet.'} Link a project to its website (Edit project → Website) to show its name here.</p>
 
       <div className="mt-4 flex flex-wrap items-center gap-2">
-        <label className="relative min-w-[14rem] flex-1 sm:max-w-sm"><Icon name="search" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-snow/40" /><input value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find a website..." aria-label="Find a website" className="w-full rounded-xl border border-white/12 bg-white/[0.04] py-2.5 pl-9 pr-3 text-sm outline-none focus:border-white/40" /></label>
-        <div className="flex gap-1 rounded-full border border-white/10 p-1" role="radiogroup" aria-label="Date range">
-          {RANGES.map(([n, l]) => <button key={n} role="radio" aria-checked={range === n} onClick={() => setRange(n)} className={`rounded-full px-3 py-1 text-xs font-semibold ${range === n ? 'bg-snow text-ink' : 'text-snow/60 hover:text-snow'}`}>{l}</button>)}
-        </div>
+        <label className="relative min-w-[14rem] flex-1 sm:max-w-sm"><Icon name="search" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-snow/40" /><input value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find a client or website..." aria-label="Find a client or website" className="w-full rounded-xl border border-white/12 bg-white/[0.04] py-2.5 pl-9 pr-3 text-sm outline-none focus:border-white/40" /></label>
+        <select value={scope} onChange={(e) => setScope(e.target.value)} aria-label="Which sites" className={selectCls}><option value="all" className="bg-ink">All sites ({all.length})</option><option value="linked" className="bg-ink">Linked to a project ({linked})</option><option value="unlinked" className="bg-ink">Not linked ({all.length - linked})</option></select>
+        <select value={range} onChange={(e) => setRange(Number(e.target.value))} aria-label="Date range" className={selectCls}>{RANGES2.map(([n, l]) => <option key={n} value={n} className="bg-ink">{l}</option>)}</select>
+        <select value={rank} onChange={(e) => setRank(e.target.value)} aria-label="Rankings" className={selectCls}>{RANKS.map(([v, l]) => <option key={v} value={v} className="bg-ink">{l}</option>)}</select>
+        <select value={trend} onChange={(e) => setTrend(e.target.value)} aria-label="Trend" className={selectCls}>{TRENDS.map(([v, l]) => <option key={v} value={v} className="bg-ink">{l}</option>)}</select>
         <button onClick={() => setHelp((v) => !v)} className="ml-auto text-sm font-semibold text-sky hover:underline">{help ? 'Hide' : 'Connect a domain'}</button>
       </div>
 
@@ -137,28 +237,43 @@ export default function SEO() {
         </section>
       )}
 
-      {sites && sites.length > 0 && (
-        <div className="mt-5 grid gap-3 sm:grid-cols-3">
-          {[['Websites', sites.length, null], [`Clicks · ${range} days`, num(total.clicks), <Change now={total.clicks} before={total.pc} />], [`Impressions · ${range} days`, num(total.impressions), null]].map(([l, v, c]) => (
-            <div key={l} className={`${card} p-5`}><p className={lbl}>{l}</p><p className="mt-2 flex items-baseline gap-2 text-4xl font-bold tracking-[-0.04em]">{v}{c && <span className="text-sm font-semibold">{c}</span>}</p></div>
-          ))}
-        </div>
-      )}
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-1 text-xs text-snow/50">
+        <span>{rows.length} {rows.length === 1 ? 'site' : 'sites'} · {num(totals.clicks)} clicks <Change now={totals.clicks} before={totals.pc} /> · {num(totals.impressions)} impressions</span>
+        <span>Google Search Console · stored data · separate scales: 0 to each labelled peak</span>
+      </div>
 
-      <div className={`${card} mt-5 overflow-hidden`}>
+      <div className={`${card} mt-3 overflow-hidden`}>
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[820px] text-left text-sm">
-            <thead><tr className={`${lbl} border-b border-white/10`}>{['Website', 'Clicks', 'Change', 'Impressions', 'Avg. position', 'Trend (clicks, impressions)'].map((h, i) => <th key={h} className={`px-4 py-3 font-semibold ${i && i < 5 ? 'text-right' : ''}`}>{h}</th>)}</tr></thead>
+          <table className="w-full min-w-[980px] text-left text-sm">
+            <thead><tr className={`${lbl} border-b border-white/10 text-[11px]`}>
+              <th className="px-4 py-3 font-semibold">Client</th>
+              <th className="px-3 py-3 text-right font-semibold">Search<br />clicks</th>
+              <th className="px-3 py-3 text-right font-semibold">Impressions</th>
+              <th className="px-3 py-3 text-right font-semibold">Avg.<br />position</th>
+              <th className="px-3 py-3 font-semibold">Clicks + impressions<br />trend</th>
+              <th className="px-3 py-3 font-semibold">Stored<br />through</th>
+              <th className="px-4 py-3" />
+            </tr></thead>
             <tbody>
-              {sites === null && <tr><td colSpan="6" className="px-4 py-6 text-snow/50">Loading...</td></tr>}
-              {sites && !rows.length && <tr><td colSpan="6" className="px-4 py-8 text-center text-snow/55">{sites.length ? 'No website matches.' : 'No websites yet. Press Connect a domain, add the Google account in Search Console, then Refresh.'}</td></tr>}
+              {sites === null && <tr><td colSpan="7" className="px-4 py-6 text-snow/50">Loading...</td></tr>}
+              {sites && !rows.length && <tr><td colSpan="7" className="px-4 py-8 text-center text-snow/55">{sites.length ? 'No site matches these filters.' : 'No websites yet. Press Connect a domain, add the Google account in Search Console, then Refresh.'}</td></tr>}
               {rows.map((r) => (
-                <FragmentRow key={r.site_url} r={r} open={open === r.site_url} toggle={() => setOpen(open === r.site_url ? '' : r.site_url)} />
+                <tr key={r.site_url} className="border-b border-white/5 align-middle hover:bg-white/[0.03]">
+                  <td className="px-4 py-4"><p className="font-semibold">{r.project?.name || host(r.site_url)}</p><p className="text-xs text-snow/45">{host(r.site_url)}{r.project ? '' : ' · not linked to a project'}</p></td>
+                  <td className="px-3 py-4 text-right tabular-nums">{num(r.m.clicks)}</td>
+                  <td className="px-3 py-4 text-right tabular-nums">{num(r.m.impressions)}</td>
+                  <td className="px-3 py-4 text-right tabular-nums">{r.m.position ? r.m.position.toFixed(1) : '–'}</td>
+                  <td className="px-3 py-4"><TrendSpark series={r.m.series} mode={trend} /></td>
+                  <td className="whitespace-nowrap px-3 py-4 text-snow/70">{dayLabel(r.days.map((d) => d[0]).sort().pop())}</td>
+                  <td className="px-4 py-4 text-right"><button onClick={() => setReport(r)} className="whitespace-nowrap font-semibold hover:text-sky hover:underline">View report</button></td>
+                </tr>
               ))}
             </tbody>
           </table>
         </div>
       </div>
+
+      {report && <Report row={report} initialRange={range} onClose={() => setReport(null)} />}
 
       <Analytics range={range} find={find} robot={robot} />
     </div>
@@ -264,22 +379,6 @@ function FragmentGA({ r, open, toggle }) {
         <td className="px-4 py-3"><Spark series={r.m.series.map(([d, a, b]) => [d, a, b, 0])} /></td>
       </tr>
       {open && <tr><td colSpan="6" className="p-0"><GADetail id={r.property_id} /></td></tr>}
-    </>
-  )
-}
-
-function FragmentRow({ r, open, toggle }) {
-  return (
-    <>
-      <tr onClick={toggle} className="cursor-pointer border-b border-white/5 hover:bg-white/[0.03]">
-        <td className="px-4 py-3"><p className="font-semibold">{niceSite(r.site_url)}</p><p className="text-xs text-snow/40">{r.site_url.startsWith('sc-domain:') ? 'Domain property' : 'URL prefix'}</p></td>
-        <td className="px-4 py-3 text-right tabular-nums">{num(r.m.clicks)}</td>
-        <td className="px-4 py-3 text-right tabular-nums"><Change now={r.m.clicks} before={r.m.prev.clicks} /></td>
-        <td className="px-4 py-3 text-right tabular-nums">{num(r.m.impressions)}</td>
-        <td className="px-4 py-3 text-right tabular-nums">{r.m.position ? r.m.position.toFixed(1) : '–'} <span className="text-xs"><Change now={r.m.position} before={r.m.prev.position} invert unit="" /></span></td>
-        <td className="px-4 py-3"><Spark series={r.m.series} /></td>
-      </tr>
-      {open && <tr><td colSpan="6" className="p-0"><Detail site={r.site_url} /></td></tr>}
     </>
   )
 }

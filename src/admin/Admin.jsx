@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { setOptOut } from '../lib/track'
 import { field, btnWhite, btnGhost, Icon } from './ui'
+import ErrorBoundary from './ErrorBoundary'
 import Today from './Today'
 import { Projects, ProjectDetail } from './Projects'
 import Enquiries from './Enquiries'
@@ -225,7 +226,7 @@ function Dashboard({ session, role }) {
 }
 
 /* ---------------- Gate ---------------- */
-export default function Admin() {
+function AdminGate() {
   useNoIndex()
   const [session, setSession] = useState(undefined)
   const [role, setRole] = useState(null) // null = checking, 'none', 'admin' or 'super_admin'
@@ -250,7 +251,7 @@ export default function Admin() {
     })
   }, [session])
 
-  if (session === undefined) return <div className="min-h-svh" />
+  if (session === undefined) return <Waiting />
   if (!session) return <Login />
   if (role === null) return <div className="grid min-h-svh place-items-center text-snow/60">Checking access...</div>
   if (role === 'none') {
@@ -265,4 +266,19 @@ export default function Admin() {
     )
   }
   return <TimerProvider me={session.user}><BookmarksProvider><Dashboard session={session} role={role} /></BookmarksProvider></TimerProvider>
+}
+
+// Shows a plain message if checking the sign-in takes unusually long, instead of an empty screen.
+function Waiting() {
+  const [slow, setSlow] = useState(false)
+  useEffect(() => { const t = setTimeout(() => setSlow(true), 4000); return () => clearTimeout(t) }, [])
+  return (
+    <div className="grid min-h-svh place-items-center px-4 text-center text-snow/60">
+      {slow && <div><p>Still checking your sign-in...</p><button onClick={() => location.reload()} className="mt-3 text-sm font-semibold text-sky hover:underline">Reload</button></div>}
+    </div>
+  )
+}
+
+export default function Admin() {
+  return <ErrorBoundary><AdminGate /></ErrorBoundary>
 }

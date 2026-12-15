@@ -75,7 +75,7 @@ function TrendSpark({ series, mode = 'both', width = 220, height = 54, labels = 
 }
 
 // Large daily chart for the report, with a hover read-out.
-function BigChart({ series }) {
+function BigChart({ series, names = ['Clicks', 'Impressions'], position = true }) {
   const [hover, setHover] = useState(null)
   if (series.length < 2) return <p className="text-sm text-snow/50">Not enough days stored yet.</p>
   const W = 800, H = 220, P = 6
@@ -87,8 +87,8 @@ function BigChart({ series }) {
   return (
     <div>
       <div className="mb-2 flex flex-wrap items-center gap-x-5 gap-y-1 text-xs">
-        <span className="text-sky">— Clicks (peak {num(peak(1))})</span><span className="text-snow/60">··· Impressions (peak {num(peak(2))})</span>
-        <span className="ml-auto min-h-4 tabular-nums text-snow/70">{point ? `${dayLabel(point[0])} · ${num(point[1])} clicks · ${num(point[2])} impressions · position ${point[3] || '–'}` : 'Move over the chart for a day'}</span>
+        <span className="text-sky">— {names[0]} (peak {num(peak(1))})</span><span className="text-snow/60">··· {names[1]} (peak {num(peak(2))})</span>
+        <span className="ml-auto min-h-4 tabular-nums text-snow/70">{point ? `${dayLabel(point[0])} · ${num(point[1])} ${names[0].toLowerCase()} · ${num(point[2])} ${names[1].toLowerCase()}${position ? ` · position ${point[3] || '–'}` : ''}` : 'Move over the chart for a day'}</span>
       </div>
       <svg viewBox={`0 0 ${W} ${H}`} className="h-56 w-full" role="img" aria-label="Daily clicks and impressions" onMouseLeave={() => setHover(null)} onMouseMove={(e) => { const r = e.currentTarget.getBoundingClientRect(); setHover(Math.max(0, Math.min(series.length - 1, Math.round(((e.clientX - r.left) / r.width * W - P) / (W - 2 * P) * (series.length - 1))))) }}>
         {[0.25, 0.5, 0.75].map((f) => <line key={f} x1="0" x2={W} y1={H - 18 - f * (H - 34)} y2={H - 18 - f * (H - 34)} stroke="rgba(255,255,255,.07)" />)}
@@ -110,6 +110,13 @@ function Report({ row, onClose, initialRange }) {
   const site = row.site_url
   useEffect(() => { let live = true; api({ action: 'detail', site }).then((d) => live && setData(d)).catch((e) => live && setError(e.message)); return () => { live = false } }, [site])
   const m = useMemo(() => summarise(row.days, range), [row.days, range])
+  const [props, setProps] = useState([])
+  const [picked, setPicked] = useState('')
+  useEffect(() => { let live = true; supabase.from('seo_analytics').select('property_id,name,account,days').then(({ data }) => live && setProps(data || [])); return () => { live = false } }, [])
+  // A Google Analytics property is matched to the site by name (its first word of the domain, e.g. "adlingtonhomes"),
+  // and can be chosen by hand when the names differ.
+  const guess = useMemo(() => { const key = host(site).split('.')[0].replace(/[^a-z0-9]/g, ''); return key.length > 2 ? props.find((p) => p.name.toLowerCase().replace(/[^a-z0-9]/g, '').includes(key)) : null }, [props, site])
+  const ga = props.find((p) => p.property_id === picked) || guess
   const List = ({ title, rows }) => (
     <div className="min-w-0">
       <p className={lbl}>{title}</p>
@@ -144,6 +151,7 @@ function Report({ row, onClose, initialRange }) {
       <div className="mt-5"><ErrorNote error={error} />
         {!data && !error ? <p className="text-sm text-snow/50">Loading searches and pages...</p> : data && <div className="grid gap-6 lg:grid-cols-2"><List title="Top searches · last 30 days" rows={data.queries} /><List title="Top pages · last 30 days" rows={data.pages} /></div>}
       </div>
+      <GAReport props={props} ga={ga} picked={picked} setPicked={setPicked} range={range} />
     </Modal>
   )
 }
@@ -277,6 +285,40 @@ export default function SEO() {
 
       <Analytics range={range} find={find} robot={robot} />
     </div>
+  )
+}
+
+function GAReport({ props, ga, picked, setPicked, range }) {
+  const [data, setData] = useState(null)
+  const [error, setError] = useState('')
+  const id = ga?.property_id
+  useEffect(() => { if (!id) return undefined; let live = true; api({ action: 'ga_detail', property: id }).then((d) => live && (setData(d), setError(''))).catch((e) => live && setError(e.message)); return () => { live = false } }, [id])
+  const g = useMemo(() => (ga ? gaSummary(ga.days, range) : null), [ga, range])
+  const List = ({ title, rows }) => (
+    <div className="min-w-0"><p className={lbl}>{title}</p>
+      <ul className="mt-2 grid gap-1">{rows.map((r) => <li key={r.key} className="flex items-center gap-3 rounded-lg bg-white/[0.04] px-3 py-1.5 text-sm"><span className="min-w-0 flex-1 truncate" title={r.key}>{r.key}</span><span className="shrink-0 tabular-nums text-sky">{num(r.value)}</span></li>)}{!rows.length && <li className="text-sm text-snow/50">Nothing yet.</li>}</ul>
+    </div>
+  )
+  return (
+    <section className="mt-8 border-t border-white/10 pt-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h3 className="text-lg font-bold tracking-[-0.02em]">Google Analytics{ga ? ` · ${ga.name}` : ''}</h3>
+        {props.length > 0 && <select value={ga?.property_id || ''} onChange={(e) => { setData(null); setPicked(e.target.value) }} aria-label="Google Analytics property" className={selectCls}>{!ga && <option value="" className="bg-ink">Choose a property...</option>}{props.map((p) => <option key={p.property_id} value={p.property_id} className="bg-ink">{p.name}</option>)}</select>}
+      </div>
+      {!props.length && <p className="mt-2 text-sm text-snow/55">No Google Analytics properties yet. Use Connect Analytics further down this page, then Refresh.</p>}
+      {props.length > 0 && !ga && <p className="mt-2 text-sm text-snow/55">No Analytics property matches this site's name. Choose one above.</p>}
+      {ga && g && (
+        <>
+          <div className="mt-4 grid gap-3 sm:grid-cols-3">
+            {[['Sessions', g.sessions, g.prev.sessions], ['Users', g.users, g.prev.users], ['Page views', g.views, g.prev.views]].map(([l, v, b]) => <div key={l} className="rounded-2xl border border-white/10 bg-white/[0.03] p-4"><p className={lbl}>{l}</p><p className="mt-2 flex items-baseline gap-2 text-3xl font-bold tracking-[-0.04em]">{num(v)}<span className="text-xs font-semibold"><Change now={v} before={b} /></span></p><p className="mt-1 text-[11px] text-snow/35">vs the {range} days before</p></div>)}
+          </div>
+          <div className="mt-4 rounded-2xl border border-white/10 bg-white/[0.02] p-4"><BigChart series={g.series} names={['Sessions', 'Page views']} position={false} /></div>
+          <div className="mt-4"><ErrorNote error={error} />
+            {!data && !error ? <p className="text-sm text-snow/50">Loading...</p> : data && <div className="grid gap-6 lg:grid-cols-2"><List title="Top pages · views, 28 days" rows={data.pages} /><List title="Where visitors come from · sessions" rows={data.channels} /></div>}
+          </div>
+        </>
+      )}
+    </section>
   )
 }
 

@@ -24,3 +24,9 @@ dist-ssr
 *.sw?
 .claude/
 .wrangler/
+
+# Environment / secrets
+.env
+.env.*
+!.env.example
+.dev.vars

@@ -1,8 +1,8 @@
 // Donna's API for AI agents hosted elsewhere (another website, an app on a Mac). It is read-only by default: an agent can
-// ask Donna a question, search and read the company memory and the brain, and list brain notes. Saving to the brain needs
-// DONNA_API_WRITE=true. Secrets live in Cloudflare:
+// ask Donna a question, read projects, tasks and the team, and search the memory and brain. Creating or changing anything
+// (brain notes, projects, tasks, comments) needs DONNA_API_WRITE=true. Nothing can be deleted. Secrets live in Cloudflare:
 //   DONNA_API_KEY   one or more keys, comma separated; "name:key" labels the agent (min. 24 characters each)
-//   DONNA_API_WRITE "true" lets an agent save brain notes
+//   DONNA_API_WRITE "true" lets an agent save brain notes and create or change projects and tasks
 // Private chats and private docs are never reachable here. Call it from a server, never from a web page.
 import { createClient } from '@supabase/supabase-js'
 import { SUPABASE_URL } from '../_shared.js'
@@ -12,6 +12,7 @@ import { askClaude, ClaudeError } from '../_claude.js'
 import { memory, MEMORY_SEARCH_TOOLS, DRIVE_TOOLS } from '../_memory.js'
 import { compatSettings } from '../_compat.js'
 import { askCompatible, keepAlive, MEMORY_RULES } from './ai.js'
+import { work, WorkError, READ_ACTIONS, WRITE_ACTIONS } from '../_agent_work.js'
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } })
 const KINDS = ['task', 'project', 'doc', 'meeting', 'note']
@@ -26,7 +27,7 @@ Never repeat passwords, keys or tokens.`
 
 const keysOf = (env) => String(env.DONNA_API_KEY || '').split(',').map((k) => k.trim()).filter(Boolean).map((k) => {
   const i = k.indexOf(':')
-  return i > 0 && i <= 40 ? { name: k.slice(0, i), secret: k.slice(i + 1) } : { name: 'agent', secret: k }
+  return i > 0 && i <= 40 ? { name: k.slice(0, i).replace(/[^\w.-]/g, '') || 'agent', secret: k.slice(i + 1) } : { name: 'agent', secret: k }
 }).filter((k) => k.secret.length >= 24)
 
 const digest = async (s) => new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))
@@ -54,6 +55,16 @@ const USAGE = {
     notes: { body: '{ "action": "notes" }', returns: '{ notes: [{ id, title, kind, updated }] } (the brain)' },
     drive_search: { body: '{ "action": "drive_search", "query": "words" }', returns: '{ results }' },
     drive_read: { body: '{ "action": "drive_read", "id": "Drive file id" }', returns: '{ text }' },
+    projects: { body: '{ "action": "projects", "query": "optional" }', returns: '{ projects }' },
+    project: { body: '{ "action": "project", "id": "..." }', returns: '{ project, tasks }' },
+    tasks: { body: '{ "action": "tasks", "project_id", "status", "assignee", "priority", "due_before", "query", "include_done", "limit", "offset" } (all optional)', returns: '{ tasks, limit, offset, more }' },
+    task: { body: '{ "action": "task", "id": "..." }', returns: '{ task } with checklist and comments' },
+    team: { body: '{ "action": "team" }', returns: '{ team }' },
+    create_project: { body: '{ "action": "create_project", "name": "...", "description", "category", "due_date" }', returns: '{ id, created } (needs writing)' },
+    create_task: { body: '{ "action": "create_task", "title": "...", "project_id", "description", "priority", "status", "due_date", "assignee", "checklist": [] }', returns: '{ id, created } (needs writing)' },
+    update_task: { body: '{ "action": "update_task", "id": "...", plus the fields to change }', returns: '{ id, updated } (needs writing)' },
+    add_comment: { body: '{ "action": "add_comment", "id": "task id", "body": "..." }', returns: '{ id, commented } (needs writing)' },
+    check_item: { body: '{ "action": "check_item", "item_id": "...", "done": true }', returns: '{ item_id, done } (needs writing)' },
     remember: { body: '{ "action": "remember", "title": "...", "kind": "client|project|person|decision|meeting|note", "content": "..." }', returns: '{ saved } (only when DONNA_API_WRITE=true)' },
   },
 }
@@ -114,8 +125,19 @@ async function handle({ request, env }) {
 
   let body
   try { body = await request.json() } catch { return json({ error: 'Send a JSON body.' }, 400) }
-  const db = createClient(env.SUPABASE_URL || SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } })
-  const action = String(body.action || '')
+  // The agent's name travels with each database request, so the activity log can say who did what.
+  const db = createClient(env.SUPABASE_URL || SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false }, global: { headers: { 'x-donna-agent': who.name } } })
+  const action = String(body?.action || '')
+
+  if (READ_ACTIONS.includes(action) || WRITE_ACTIONS.includes(action)) {
+    if (WRITE_ACTIONS.includes(action) && env.DONNA_API_WRITE !== 'true') return json({ error: 'Writing is off. Set DONNA_API_WRITE=true in Cloudflare to allow it.' }, 403)
+    try {
+      return json(await work(env, db, who.name, action, body))
+    } catch (error) {
+      if (error instanceof WorkError) return json({ error: error.message }, error.status)
+      throw error
+    }
+  }
 
   if (action === 'ask') return ask(env, db, body)
 
@@ -145,7 +167,7 @@ async function handle({ request, env }) {
     }
   }
   if (action === 'remember') {
-    if (env.DONNA_API_WRITE !== 'true') return json({ error: 'Saving to the brain is off. Set DONNA_API_WRITE=true in Cloudflare to allow it.' }, 403)
+    if (env.DONNA_API_WRITE !== 'true') return json({ error: 'Writing is off. Set DONNA_API_WRITE=true in Cloudflare to allow it.' }, 403)
     const title = text(body.title, 150)
     const content = clean(text(body.content, 5000))
     const kind = NOTE_KINDS.includes(body.kind) ? body.kind : 'note'

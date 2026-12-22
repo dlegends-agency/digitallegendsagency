@@ -19,11 +19,11 @@ export function compatSettings(env) {
   }
 }
 
+// Reports and automations only send task data, which every set-up service may see, so all of them are tried in order.
 export async function askText(env, { system, context, user, maxTokens = 3000, timeout = 80000 }) {
-  const { modelPlan, chat } = await import('./_models.js')
-  const s = compatSettings(env)
-  const result = await chat(s, await modelPlan(env, s, false), { max_tokens: maxTokens, ...s.privacy, messages: [{ role: 'system', content: `${system}\n\n${context}` }, { role: 'user', content: user }] }, AbortSignal.timeout(timeout))
+  const { providers, failover, failureMessage } = await import('./_models.js')
+  const result = await failover(env, providers(env), { max_tokens: maxTokens, messages: [{ role: 'system', content: `${system}\n\n${context}` }, { role: 'user', content: user }] }, AbortSignal.timeout(timeout), { perCall: Math.min(90000, timeout / 2) })
   const text = stripThinking(result.choice?.message?.content)
-  if (!text) throw new Error(`The AI service did not answer${result.failed ? ` (${result.failed.status})` : ''}`)
+  if (!text) throw new Error(result.failed ? failureMessage(env, result.tried).error : 'The AI service did not answer')
   return text
 }

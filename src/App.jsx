@@ -192,6 +192,7 @@ function Contact() {
                 <button disabled={status === 'sending' || status === 'sent'} className="pill-white mt-2 justify-self-start rounded-full px-8 py-4 text-[15px] font-semibold transition-transform hover:-translate-y-0.5 disabled:opacity-80">
                   {status === 'sent' ? 'Thanks. We will be in touch.' : status === 'sending' ? 'Sending...' : 'Send message'}
                 </button>
+                <p className="text-sm leading-relaxed text-snow/70">We use your details only to reply to your enquiry. See our <a href="/privacy-policy/" className="underline underline-offset-2 hover:text-snow">Privacy Policy</a> and <a href="/terms-and-conditions/" className="underline underline-offset-2 hover:text-snow">Terms</a>.</p>
                 {status === 'error' && <p role="alert" className="text-sm text-pink">Something went wrong. Please try again.</p>}
               </form>
             </Reveal>

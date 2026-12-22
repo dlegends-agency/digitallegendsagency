@@ -49,7 +49,6 @@ export function Nav({ home = true }) {
 
 /* ---------------- Footer ---------------- */
 export function Footer() {
-  const site = 'https://digitallegendsagency.com'
   const links = [['About us', '/about-us/'], ['FAQ', '/faq/'], ['Privacy policy', '/privacy-policy/'], ['Terms', '/terms-and-conditions/']]
   return (
     <footer className="border-t border-white/10">
@@ -61,13 +60,13 @@ export function Footer() {
         <ul className="space-y-3 text-snow/70">
           <li><a className="transition-colors hover:text-snow" href="/blog">Blog</a></li>
           <li><a className="transition-colors hover:text-snow" href="/resources">Resources</a></li>
-          {links.map(([l, p]) => <li key={l}><a className="transition-colors hover:text-snow" href={site + p} target="_blank" rel="noreferrer">{l}</a></li>)}
+          {links.map(([l, p]) => <li key={l}><a className="transition-colors hover:text-snow" href={p}>{l}</a></li>)}
         </ul>
         <ul className="space-y-3 text-snow/70">
           {socials.map(([l, h]) => <li key={l}><a className="transition-colors hover:text-snow" href={h} target="_blank" rel="noreferrer">{l}</a></li>)}
         </ul>
       </div>
-      <div className="border-t border-white/10 py-6 text-center text-sm text-snow/40">© {new Date().getFullYear()} Digital Legends Agency</div>
+      <div className="border-t border-white/10 py-6 text-center text-sm text-snow/60">© {new Date().getFullYear()} Digital Legends Agency</div>
     </footer>
   )
 }

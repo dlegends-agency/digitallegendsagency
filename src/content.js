@@ -50,3 +50,14 @@ export const validators = {
   hero: (v) => !!v && typeof v === 'object' && ['line1', 'line2', 'text'].every((k) => typeof v[k] === 'string' && v[k].trim()),
   list: (v) => Array.isArray(v) && v.length > 0 && v.every((r) => Array.isArray(r) && r.length === 2 && r.every((x) => typeof x === 'string' && x.trim())),
 }
+
+// Who runs the site, as shown on the legal pages. Fill the nulls once Vincent confirms them;
+// until then the pages show a visible TODO instead of inventing a value.
+export const legal = {
+  brand: 'Digital Legends Agency',
+  entity: null, // TODO(Vincent): registered legal entity name and type, e.g. "Digital Legends Agency LLC"
+  email: null, // TODO(Vincent): a monitored mailbox for privacy and legal requests
+  address: null, // TODO(Vincent): postal address (also needed before any marketing email goes out)
+  governingLaw: null, // TODO(Vincent): state or country whose law governs the terms
+  updated: 'December 22, 2026',
+}

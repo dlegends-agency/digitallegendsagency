@@ -20,7 +20,8 @@ export function Words({ text, className = '', delay = 0, stagger = 0.06, when })
     ? { whileInView: 'show', viewport: { once: true, amount: 0.4 } }
     : { animate: when ? 'show' : 'hidden' }
   return (
-    <motion.span className={className} aria-label={text} initial="hidden" {...trigger}>
+    <motion.span className={className} initial="hidden" {...trigger}>
+      <span className="sr-only">{text}</span>
       {text.split(' ').map((w, i) => (
         <span key={i} aria-hidden="true" className="mr-[0.25em] inline-block overflow-hidden pb-[0.16em] -mb-[0.16em] align-bottom">
           <motion.span className="inline-block"
@@ -48,8 +49,10 @@ export function Para({ children, className = '', delay = 0 }) {
 }
 
 /* Scroll-linked text: words brighten as you scroll through the block */
-function Tok({ children, range, progress, className }) {
-  const o = useTransform(progress, range, [0.18, 1])
+// Opacity floors keep every word at WCAG AA contrast (4.5:1 on ink) even before it brightens:
+// dim words rest at snow/70 and never drop below 0.75 of that; strong words start at half and rise to full.
+function Tok({ children, range, progress, className, floor = 0.5 }) {
+  const o = useTransform(progress, range, [floor, 1])
   return <motion.span style={{ opacity: o }} className={`mr-[0.22em] inline-block ${className || ''}`}>{children}</motion.span>
 }
 export function ScrollText({ segments, className = '' }) {
@@ -59,7 +62,7 @@ export function ScrollText({ segments, className = '' }) {
   return (
     <p ref={ref} className={className}>
       {words.map(([w, strong], i) => (
-        <Tok key={i} progress={scrollYProgress} range={[i / words.length, Math.min(1, (i + 4) / words.length)]} className={strong ? 'text-snow' : 'text-snow/60'}>
+        <Tok key={i} progress={scrollYProgress} range={[i / words.length, Math.min(1, (i + 4) / words.length)]} floor={strong ? 0.5 : 0.75} className={strong ? 'text-snow' : 'text-snow/70'}>
           {w}
         </Tok>
       ))}

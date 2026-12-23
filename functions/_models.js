@@ -1,5 +1,6 @@
 // Choosing between AI services and their models, and moving on to the next when one is busy, out of its limit or down.
-// Services are tried in order: OpenRouter (or AI_BASE_URL), NVIDIA, Groq, FreeLLMAPI. One without a key is skipped.
+// Services are tried in order: OpenRouter (or AI_BASE_URL), FreeLLMAPI, NVIDIA, Groq (Vincent, 2026-12-22). One without a key is skipped.
+// Unless AI_SHARE_EVERYTHING=true, the ones that keep nothing (OpenRouter, Groq) go first; see privacyPasses.
 // With OpenRouter the free models that can use tools are found from its public list.
 import { compatSettings } from './_compat.js'
 
@@ -16,12 +17,12 @@ const DAILY_REST = 30 * 60 * 1000 // a service out of its daily allowance is not
 //   Groq (console.groq.com/docs/your-data): no retention by default, no training; abuse logs up to 30 days unless ZDR.
 //   FreeLLMAPI: passes requests on to many free services whose terms are unknown.
 const OTHERS = [
+  { id: 'freellmapi', label: 'FreeLLMAPI', base: (env) => env.FREELLMAPI_BASE_URL, key: 'FREELLMAPI_API_KEY', models: 'FREELLMAPI_MODELS',
+    defaults: ['nemotron-3-ultra-550b', 'kilo-auto', 'auto'], mayLog: () => true },
   { id: 'nvidia', label: 'NVIDIA', base: () => 'https://integrate.api.nvidia.com/v1', key: 'NVIDIA_API_KEY', models: 'NVIDIA_MODELS',
     defaults: ['nvidia/nemotron-3-ultra-550b-a55b', 'qwen/qwen4-35b-a3b', 'nvidia/nemotron-3.5-lightning-30b-a3b'], mayLog: () => true },
   { id: 'groq', label: 'Groq', base: () => 'https://api.groq.com/openai/v1', key: 'GROQ_API_KEY', models: 'GROQ_MODELS',
     defaults: ['openai/gpt-oss-120b', 'llama-3.3-70b-versatile', 'qwen/qwen3.8-27b'], mayLog: (env) => env.GROQ_MAY_LOG === 'true' },
-  { id: 'freellmapi', label: 'FreeLLMAPI', base: (env) => env.FREELLMAPI_BASE_URL, key: 'FREELLMAPI_API_KEY', models: 'FREELLMAPI_MODELS',
-    defaults: ['nemotron-3-ultra-550b', 'kilo-auto', 'auto'], mayLog: () => true },
 ]
 
 const list = (v) => String(v || '').split(/[\s,]+/).filter(Boolean)

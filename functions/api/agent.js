@@ -10,7 +10,7 @@ import { DriveError, driveSearch, driveRead } from '../_drive.js'
 import { brainContext, clean } from '../_brain.js'
 import { askClaude, ClaudeError } from '../_claude.js'
 import { memory, MEMORY_SEARCH_TOOLS, DRIVE_TOOLS } from '../_memory.js'
-import { compatSettings } from '../_compat.js'
+import { providers, privacyPasses, messagesFor, failureMessage } from '../_models.js'
 import { askCompatible, keepAlive, MEMORY_RULES } from './ai.js'
 import { work, WorkError, READ_ACTIONS, WRITE_ACTIONS } from '../_agent_work.js'
 
@@ -80,7 +80,7 @@ async function workspace(db) {
 }
 
 async function ask(env, db, body) {
-  if (!env.ANTHROPIC_API_KEY && !env.AI_API_KEY) return json({ error: 'Donna has no AI model configured. Add ANTHROPIC_API_KEY or AI_API_KEY in Cloudflare.' }, 503)
+  if (!env.ANTHROPIC_API_KEY && !providers(env).length) return json({ error: 'Donna has no AI model configured. Add ANTHROPIC_API_KEY or AI_API_KEY in Cloudflare.' }, 503)
   const messages = (Array.isArray(body.messages) ? body.messages : [{ role: 'user', content: body.message }])
     .filter((m) => (m?.role === 'user' || m?.role === 'assistant') && typeof m.content === 'string' && m.content.trim())
     .slice(-20).map((m) => ({ role: m.role, content: m.content.slice(0, 8000) }))
@@ -89,23 +89,30 @@ async function ask(env, db, body) {
 
   return keepAlive(async () => {
     try {
-      // Same privacy rule as the dashboard: a free model's provider may keep what it is sent.
-      const held = !env.ANTHROPIC_API_KEY && compatSettings(env).openRouter && env.AI_ALLOW_DATA_COLLECTION === 'true' && env.AI_SHARE_EVERYTHING !== 'true' ? ['meeting', 'doc', 'drive'] : []
-      const blocked = new Set([...NEVER, ...held])
+      // Same privacy rule as the dashboard: services that may keep what they are sent are asked last, without
+      // meetings, docs or Drive (see privacyPasses in ../_models.js).
       const today = /^\d{4}-\d{2}-\d{2}$/.test(body.today) ? body.today : new Date().toISOString().slice(0, 10)
       let context = `Today is ${today}.\n${await workspace(db)}`
       const stored = await db.from('brain_notes').select('title,kind,body,updated_at').order('updated_at', { ascending: false }).limit(500)
       const brain = brainContext(stored.data || [], messages.filter((m) => m.role === 'user').slice(-3).map((m) => m.content).join('\n'))
       context += brain.text
-      const recall = memory(db, blocked, env)
-      const tools = [...MEMORY_SEARCH_TOOLS, ...(recall.drive ? DRIVE_TOOLS : [])]
       const system = `${SYSTEM}\n${MEMORY_RULES}`
-      const answer = env.ANTHROPIC_API_KEY
-        ? await askClaude(env, { system, context, messages, tools, memory: recall })
-        : await askCompatible(env, { system, context, messages, tools, memory: recall, hard: messages.length > 8 || /\b(plan|analy[sz]e|summari[sz]e|compare|draft)\b/i.test(messages.at(-1).content) })
+      const tried = []
+      let answer, recall
+      const passes = env.ANTHROPIC_API_KEY ? [{ held: false }] : privacyPasses(env)
+      for (const pass of passes) {
+        recall = memory(db, new Set([...NEVER, ...(pass.held ? ['meeting', 'doc', 'drive'] : [])]), env)
+        const tools = [...MEMORY_SEARCH_TOOLS, ...(recall.drive ? DRIVE_TOOLS : [])]
+        answer = env.ANTHROPIC_API_KEY
+          ? await askClaude(env, { system, context, messages, tools, memory: recall })
+          : await askCompatible(env, { system, context, messages: messagesFor(pass, passes, messages), tools, memory: recall, hard: messages.length > 8 || /\b(plan|analy[sz]e|summari[sz]e|compare|draft)\b/i.test(messages.at(-1).content), providers: pass.providers })
+        if (!answer?.failed) break
+        tried.push(...answer.tried)
+      }
+      if (!answer || answer.failed) { const failed = failureMessage(env, tried); return json({ error: failed.error }, failed.status) }
       if (answer instanceof Response) return answer
       const reply = answer.reply || (answer.unfinished ? 'I looked in many places and did not finish. Ask about one project, meeting or document at a time.' : '')
-      return json({ reply: answer.cut ? `${reply}\n\n[The answer was cut off. Ask for less at once.]` : reply, sources: answer.sources || [], recalled: [...recall.used, ...brain.titles], model: answer.model || undefined })
+      return json({ reply: answer.cut ? `${reply}\n\n[The answer was cut off. Ask for less at once.]` : reply, sources: answer.sources || [], recalled: [...recall.used, ...brain.titles], model: answer.model || undefined, provider: answer.provider })
     } catch (error) {
       console.error('agent ask', error)
       if (error instanceof ClaudeError) return json({ error: error.message }, error.status)

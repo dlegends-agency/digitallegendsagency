@@ -1,9 +1,11 @@
 // Donna, the AI assistant for the admin. Settings live in Cloudflare (keys never reach the browser).
 // Claude directly: set ANTHROPIC_API_KEY (see ../_claude.js). Otherwise an OpenAI-compatible service:
-//   AI_API_KEY       secret, required
+//   AI_API_KEY       secret (OpenRouter, or the service at AI_BASE_URL)
 //   AI_BASE_URL      any OpenAI-compatible API, default OpenRouter
 //   ASSISTANT_MODEL  default openrouter/free
 //   AI_ALLOW_DATA_COLLECTION  "true" lets OpenRouter use providers that may keep or train on the data
+//   NVIDIA_API_KEY, GROQ_API_KEY, FREELLMAPI_BASE_URL + FREELLMAPI_API_KEY  more services, tried in that order
+//   when the one before is out of its limit or down (see ../_models.js). Each is skipped while its key is unset.
 // Everything is read with the signed-in person's own Supabase token, so row-level security still applies.
 import { createClient } from '@supabase/supabase-js'
 import { SUPABASE_URL, SUPABASE_KEY } from '../_shared.js'
@@ -13,8 +15,8 @@ import { askClaude, ClaudeError } from '../_claude.js'
 import { aboutMe, teamProfiles, isOn } from '../_me.js'
 import { memory, MEMORY_SEARCH_TOOLS, DRIVE_TOOLS } from '../_memory.js'
 import { viewRules, VIEW_TOOL, readViews } from '../_views.js'
-import { compatSettings, stripThinking } from '../_compat.js'
-import { modelPlan, chat, shortName } from '../_models.js'
+import { stripThinking } from '../_compat.js'
+import { providers, privacyPasses, messagesFor, failover, failureMessage, shortName } from '../_models.js'
 
 const MAX_TASKS = 300
 const MAX_TASKS_SMALL = 120 // other models often have much smaller context windows
@@ -279,7 +281,7 @@ async function handle({ request, env }) {
   const { data: admin } = await db.from('admins').select('user_id,role').eq('user_id', auth.user.id).maybeSingle()
   if (!admin) return json({ error: 'Only admins can use the assistant.' }, 403)
 
-  if (!env.ANTHROPIC_API_KEY && !env.AI_API_KEY) return json({ error: 'The assistant is not set up yet. Add ANTHROPIC_API_KEY as a secret in Cloudflare Pages, then redeploy.' }, 503)
+  if (!env.ANTHROPIC_API_KEY && !providers(env).length) return json({ error: 'The assistant is not set up yet. Add ANTHROPIC_API_KEY as a secret in Cloudflare Pages, then redeploy.' }, 503)
 
   let body
   try { body = await request.json() } catch { return json({ error: 'Bad request.' }, 400) }
@@ -299,58 +301,70 @@ async function handle({ request, env }) {
       if (!last || Date.now() - Date.parse(last) > 10 * 60e3) await Promise.race([syncMeetings(env, db, 3).catch((e) => console.error('auto sync', e.message)), new Promise((r) => setTimeout(r, 8000))])
     }
     const space = await workspace(env, db, today)
-    let context = space.text + await aboutMe(env, db, auth.user, admin.role, space, today)
-    // A free model's provider may keep what it is sent, so meetings, docs and chats stay out of its reach
-    // unless the owner says otherwise (AI_SHARE_EVERYTHING=true).
-    const heldBack = !env.ANTHROPIC_API_KEY && compatSettings(env).openRouter && env.AI_ALLOW_DATA_COLLECTION === 'true' && env.AI_SHARE_EVERYTHING !== 'true' ? new Set(['meeting', 'doc', 'chat', 'drive']) : new Set()
-    // A Google Docs link picks that meeting, a date picks that day's meeting, otherwise the newest is read.
-    const question = messages.at(-1).content
-    const linked = question.match(/docs\.google\.com\/document\/(?:u\/\d+\/)?d\/([\w-]+)/)?.[1]
-    let meeting = null
-    let meetingContext = '' // goes last, so it is the freshest thing the model reads
-    if (heldBack.has('meeting') && (body.includeMeeting === true || linked)) context += '\n<meeting_note>Meeting notes are not shared with this assistant.</meeting_note>'
-    else if (body.includeMeeting === true || linked || /meeting|minutes|standup|stand-up/i.test(question)) {
-      // Claude can take a much longer document than the free services.
-      // "That meeting" means the one just talked about, so the recent messages (newest first) are searched for its date.
-      const recent = messages.slice(-4).map((m) => String(m.content)).reverse().join('\n')
-      meeting = await meetingDoc(env, { linkedId: linked, question: recent, today, maxChars: env.ANTHROPIC_API_KEY ? 150000 : 60000 })
-      meetingContext += `\n<meeting_documents_available>\n${meeting.recent.join('\n')}\n</meeting_documents_available>`
-      if (meeting.note) meetingContext += `\n<meeting_note>${meeting.note}</meeting_note>`
-      if (meeting.text.trim().length < 500) meetingContext += `\n<meeting_note>The document "${meeting.name}" has only ${meeting.text.trim().length} characters, so it is nearly empty. Google may not have finished writing the notes.</meeting_note>`
-      meetingContext += `\n<meeting_document name=${JSON.stringify(meeting.name)} date="${meeting.date}">\n${meeting.text}\n</meeting_document>`
+    const about = space.text + await aboutMe(env, db, auth.user, admin.role, space, today)
+    // Claude keeps nothing, so it sees everything. Otherwise private material goes first to the services that do not keep
+    // what they are sent; only if none of them answers are the ones that may keep it asked, with meetings, docs, chats and
+    // Drive held back (unless the owner says otherwise with AI_SHARE_EVERYTHING=true). See privacyPasses in ../_models.js.
+    const passes = env.ANTHROPIC_API_KEY ? [{ held: false }] : privacyPasses(env)
+    const tried = []
+    let ask, context, meeting, brain, recall, heldBack
+    for (const pass of passes) {
+      heldBack = pass.held ? new Set(['meeting', 'doc', 'chat', 'drive']) : new Set()
+      context = about
+      // A Google Docs link picks that meeting, a date picks that day's meeting, otherwise the newest is read.
+      const question = messages.at(-1).content
+      const linked = question.match(/docs\.google\.com\/document\/(?:u\/\d+\/)?d\/([\w-]+)/)?.[1]
+      meeting = null
+      let meetingContext = '' // goes last, so it is the freshest thing the model reads
+      const wantsMeeting = body.includeMeeting === true || linked || /meeting|minutes|standup|stand-up/i.test(question)
+      if (wantsMeeting && heldBack.has('meeting')) context += '\n<meeting_note>Meeting notes are not shared with this assistant.</meeting_note>'
+      else if (wantsMeeting) {
+        // Claude can take a much longer document than the free services.
+        // "That meeting" means the one just talked about, so the recent messages (newest first) are searched for its date.
+        const recent = messages.slice(-4).map((m) => String(m.content)).reverse().join('\n')
+        meeting = await meetingDoc(env, { linkedId: linked, question: recent, today, maxChars: env.ANTHROPIC_API_KEY ? 150000 : 60000 })
+        meetingContext += `\n<meeting_documents_available>\n${meeting.recent.join('\n')}\n</meeting_documents_available>`
+        if (meeting.note) meetingContext += `\n<meeting_note>${meeting.note}</meeting_note>`
+        if (meeting.text.trim().length < 500) meetingContext += `\n<meeting_note>The document "${meeting.name}" has only ${meeting.text.trim().length} characters, so it is nearly empty. Google may not have finished writing the notes.</meeting_note>`
+        meetingContext += `\n<meeting_document name=${JSON.stringify(meeting.name)} date="${meeting.date}">\n${meeting.text}\n</meeting_document>`
+      }
+
+      // The brain is optional: before its table exists, Donna simply has no memory.
+      const stored = await db.from('brain_notes').select('title,kind,body,updated_at').order('updated_at', { ascending: false }).limit(500)
+      brain = brainContext(stored.data || [], `${messages.filter((m) => m.role === 'user').slice(-3).map((m) => m.content).join('\n')}\n${meeting?.text || ''}`)
+      context += brain.text
+
+      // The memory: a catalogue of what exists, and tools to search and open any of it.
+      recall = memory(db, heldBack, env)
+      {
+        const [docList, meetingNotes] = await Promise.all([
+          db.from('docs').select('id,title,updated_at').eq('is_private', false).is('archived_at', null).order('updated_at', { ascending: false }).limit(150),
+          db.from('meeting_notes').select('drive_id,name,meeting_date').order('meeting_date', { ascending: false }).limit(150),
+        ])
+        context += `\n<memory_catalogue>\n${JSON.stringify({
+          docs: heldBack.has('doc') ? [] : (docList.data || []).slice(0, env.ANTHROPIC_API_KEY ? 150 : 40).map((d) => ({ id: d.id, title: clean(d.title), updated: d.updated_at?.slice(0, 10) })),
+          meetings: heldBack.has('meeting') ? [] : (meetingNotes.data || []).slice(0, env.ANTHROPIC_API_KEY ? 150 : 40).map((m) => ({ id: m.drive_id, name: m.name, date: m.meeting_date })),
+        })}\n</memory_catalogue>`
+      }
+
+      const mode = Object.hasOwn(MODES, body.mode) ? body.mode : null
+      if (mode === 'research' && !env.ANTHROPIC_API_KEY) return json({ error: 'Research needs the Claude API. Add ANTHROPIC_API_KEY in Cloudflare.' }, 424)
+      if (meetingContext) context += `${meetingContext}\n<meeting_priority>The <meeting_document> above was read live from Google Drive a moment ago and is the meeting the person is asking about. Summarise and plan from it. Do not call search_memory to look for a different or "latest" meeting, and do not answer from older meetings in memory.</meeting_priority>`
+      if (mode) context += `\n<current_mode>${MODES[mode]}</current_mode>`
+      if (body.spoken === true) context += `\n<spoken_reply>${SPOKEN}</spoken_reply>`
+      // Views need a strong model, so other services only get them when AI_VIEWS=on.
+      const views = !!env.ANTHROPIC_API_KEY || env.AI_VIEWS === 'on'
+      const tools = [TOOL, MEMORY_TOOL, DOC_TOOL, AUTOMATION_TOOL, UPDATE_TOOL, ...(views ? [VIEW_TOOL] : [])]
+      const system = `${SYSTEM}\n${MEMORY_RULES}${views ? `\n${viewRules()}` : ''}`
+      ask = env.ANTHROPIC_API_KEY
+        ? await askClaude(env, { system, context, messages, tools: [...tools, ...MEMORY_SEARCH_TOOLS, ...(recall.drive ? DRIVE_TOOLS : [])], search: mode === 'research', memory: recall })
+        : await askCompatible(env, { system, context, messages: messagesFor(pass, passes, messages), tools: [...tools, ...MEMORY_SEARCH_TOOLS, ...(recall.drive ? DRIVE_TOOLS : [])], memory: recall, hard: !!mode || body.includeMeeting === true || messages.length > 8 || question.length > 400 || /\b(plan|analy[sz]e|propose|create|draft|summari[sz]e|compare|research)\b/i.test(question), providers: pass.providers })
+      if (!ask?.failed) break
+      tried.push(...ask.tried)
     }
-
-    // The brain is optional: before its table exists, Donna simply has no memory.
-    const stored = await db.from('brain_notes').select('title,kind,body,updated_at').order('updated_at', { ascending: false }).limit(500)
-    const brain = brainContext(stored.data || [], `${messages.filter((m) => m.role === 'user').slice(-3).map((m) => m.content).join('\n')}\n${meeting?.text || ''}`)
-    context += brain.text
-
-    // The memory: a catalogue of what exists, and tools to search and open any of it.
-    const recall = memory(db, heldBack, env)
-    {
-      const [docList, meetingNotes] = await Promise.all([
-        db.from('docs').select('id,title,updated_at').eq('is_private', false).is('archived_at', null).order('updated_at', { ascending: false }).limit(150),
-        db.from('meeting_notes').select('drive_id,name,meeting_date').order('meeting_date', { ascending: false }).limit(150),
-      ])
-      context += `\n<memory_catalogue>\n${JSON.stringify({
-        docs: heldBack.has('doc') ? [] : (docList.data || []).slice(0, env.ANTHROPIC_API_KEY ? 150 : 40).map((d) => ({ id: d.id, title: clean(d.title), updated: d.updated_at?.slice(0, 10) })),
-        meetings: heldBack.has('meeting') ? [] : (meetingNotes.data || []).slice(0, env.ANTHROPIC_API_KEY ? 150 : 40).map((m) => ({ id: m.drive_id, name: m.name, date: m.meeting_date })),
-      })}\n</memory_catalogue>`
-    }
-
-    const mode = Object.hasOwn(MODES, body.mode) ? body.mode : null
-    if (mode === 'research' && !env.ANTHROPIC_API_KEY) return json({ error: 'Research needs the Claude API. Add ANTHROPIC_API_KEY in Cloudflare.' }, 424)
-    if (meetingContext) context += `${meetingContext}\n<meeting_priority>The <meeting_document> above was read live from Google Drive a moment ago and is the meeting the person is asking about. Summarise and plan from it. Do not call search_memory to look for a different or "latest" meeting, and do not answer from older meetings in memory.</meeting_priority>`
-    if (mode) context += `\n<current_mode>${MODES[mode]}</current_mode>`
-    if (body.spoken === true) context += `\n<spoken_reply>${SPOKEN}</spoken_reply>`
-    // Views need a strong model, so other services only get them when AI_VIEWS=on.
-    const views = !!env.ANTHROPIC_API_KEY || env.AI_VIEWS === 'on'
-    const tools = [TOOL, MEMORY_TOOL, DOC_TOOL, AUTOMATION_TOOL, UPDATE_TOOL, ...(views ? [VIEW_TOOL] : [])]
-    const system = `${SYSTEM}\n${MEMORY_RULES}${views ? `\n${viewRules()}` : ''}`
-    const ask = env.ANTHROPIC_API_KEY
-      ? await askClaude(env, { system, context, messages, tools: [...tools, ...MEMORY_SEARCH_TOOLS, ...(recall.drive ? DRIVE_TOOLS : [])], search: mode === 'research', memory: recall })
-      : await askCompatible(env, { system, context, messages, tools: [...tools, ...MEMORY_SEARCH_TOOLS, ...(recall.drive ? DRIVE_TOOLS : [])], memory: recall, hard: !!mode || body.includeMeeting === true || messages.length > 8 || question.length > 400 || /\b(plan|analy[sz]e|propose|create|draft|summari[sz]e|compare|research)\b/i.test(question) })
+    if (!ask || ask.failed) { const failed = failureMessage(env, tried); return json({ error: failed.error }, failed.status) }
     if (ask instanceof Response) return ask
+    const shared = heldBack.size && ask.provider && ask.provider !== 'OpenRouter' ? `\n\n_Answered by ${ask.provider}, which may keep what it is sent, so meetings, documents, chats, Drive files and my earlier replies were not shared with it._` : ''
 
     const { cut } = ask
     const reply = ask.reply || (ask.unfinished ? 'I looked in many places and did not finish. Ask me about one project, meeting or document at a time.' : '')
@@ -362,7 +376,7 @@ async function handle({ request, env }) {
     const { updates, refused } = cut ? { updates: [], refused: 0 } : readUpdates(ask.calls, space, auth.user, admin.role)
     const memories = cut ? [] : readNotes(ask.calls)
     const left = refused ? `\n\n_${refused} suggested change${refused > 1 ? 's were' : ' was'} left out: those tasks are not yours. Ask a super admin._` : ''
-    return json({ reply: (cut ? `${reply}\n\n_The answer was cut off. Try asking for less at once._` : reply) + left, tasks, memories, docs, automations, updates, views: shown, model: ask.model ? { name: shortName(ask.model), switched: (ask.switched || []).map(shortName) } : undefined, you: { name: auth.user.user_metadata?.full_name || auth.user.email, role: admin.role }, sources: ask.sources || [], recalled: [...(recall?.used || []), ...brain.titles], meeting: meeting && { url: `https://docs.google.com/document/d/${meeting.id}/edit`, name: meeting.name, date: meeting.date, cut: meeting.cut, note: meeting.note } })
+    return json({ reply: (cut ? `${reply}\n\n_The answer was cut off. Try asking for less at once._` : reply) + left + shared, tasks, memories, docs, automations, updates, views: shown, model: ask.model ? { name: ask.provider ? `${shortName(ask.model)} via ${ask.provider}` : shortName(ask.model), switched: (ask.switched || []).map(shortName) } : undefined, you: { name: auth.user.user_metadata?.full_name || auth.user.email, role: admin.role }, sources: ask.sources || [], recalled: [...(recall?.used || []), ...brain.titles], meeting: meeting && { url: `https://docs.google.com/document/d/${meeting.id}/edit`, name: meeting.name, date: meeting.date, cut: meeting.cut, note: meeting.note } })
   } catch (error) {
     console.error('ai', error)
     if (error instanceof ClaudeError) return json({ error: error.message }, error.status)
@@ -396,16 +410,13 @@ export function keepAlive(work) {
   return new Response(readable, { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } })
 }
 
-// Returns { reply, calls, cut }, or a ready error Response.
-
-// Any OpenAI-compatible service (OpenRouter and its free models by default). Chooses a model to suit the question,
-// moves to another if one fails, looks things up in the memory like Claude does, then answers.
-// Returns { reply, calls, cut, model }, or a ready error Response.
-export async function askCompatible(env, { system, context, messages, tools, memory, hard }) {
-  const s = compatSettings(env)
+// Any OpenAI-compatible services (OpenRouter and its free models by default, then NVIDIA, Groq, FreeLLMAPI).
+// Chooses a model to suit the question, moves to another model or service if one fails, looks things up in the
+// memory like Claude does, then answers. Returns { reply, calls, cut, model, provider }, { failed, tried } when no
+// service answered, or a ready error Response.
+export async function askCompatible(env, { system, context, messages, tools, memory, hard, providers: services = providers(env) }) {
   const small = env.AI_MAX_TOKENS ? Number(env.AI_MAX_TOKENS) : 8000
   const signal = AbortSignal.timeout(240000)
-  const plan = await modelPlan(env, s, hard)
   const turns = [{ role: 'system', content: `${system}\n\n${context}` }, ...messages]
   // Some services reject fields they do not know, so the internal flag is removed.
   const plain = tools.map((t) => ({ ...t, function: Object.fromEntries(Object.entries(t.function).filter(([k]) => k !== 'loose')) }))
@@ -413,20 +424,15 @@ export async function askCompatible(env, { system, context, messages, tools, mem
   const skipped = new Set()
   let reply = ''
   let model = ''
+  let provider = null
 
   for (let round = 0; round < 6; round++) {
-    // The model that worked last goes first, so one answer stays with one model where it can.
-    const order = model ? [model, ...plan.filter((m) => m !== model)] : plan
-    const result = await chat(s, order, { max_tokens: small, ...s.privacy, messages: turns, tools: plain }, signal)
-    if (result.failed) {
-      const { status, detail, daily } = result.failed
-      const said = detail ? ` The service said: ${detail}` : ''
-      if (status === 401) return json({ error: 'The API key was rejected. Check AI_API_KEY in Cloudflare.' }, 424)
-      if (daily) return json({ error: `The free daily allowance on OpenRouter is used up. It resets each day, or add a little credit to OpenRouter to raise it.${said}` }, 429)
-      return json({ error: `None of the models answered (tried ${[...new Set([...skipped, ...(result.skipped || [])])].map(shortName).join(', ') || 'one'}). Wait a minute and try again.${said}` }, status === 429 ? 429 : 424)
-    }
+    // The service and model that worked last go first, so one answer stays with one model where it can.
+    const result = await failover(env, services, { max_tokens: small, messages: turns, tools: plain }, signal, { hard, first: provider && { id: provider.id, model } })
+    for (const m of result.switched) skipped.add(m)
+    if (result.failed) return { failed: result.failed, tried: result.tried }
     model = result.model
-    for (const m of result.skipped) skipped.add(m)
+    provider = result.provider
     const choice = result.choice
     if (choice.finish_reason === 'content_filter' || choice.message?.refusal) return json({ error: 'The assistant could not help with that request.' }, 422)
 
@@ -435,7 +441,7 @@ export async function askCompatible(env, { system, context, messages, tools, mem
     const looking = asked.some((c) => memory.names.includes(c.function?.name))
     reply = stripThinking(message.content)
     calls.push(...asked.filter((c) => !memory.names.includes(c.function?.name)))
-    if (!looking) return { reply, calls, cut: choice.finish_reason === 'length', model, switched: [...skipped] }
+    if (!looking) return { reply, calls, cut: choice.finish_reason === 'length', model, provider: provider.label, switched: [...skipped] }
 
     turns.push({ role: 'assistant', content: message.content || '', tool_calls: asked })
     for (const c of asked) {
@@ -444,5 +450,5 @@ export async function askCompatible(env, { system, context, messages, tools, mem
       turns.push({ role: 'tool', tool_call_id: c.id, content: memory.names.includes(c.function.name) ? await memory.run(c.function.name, input) : 'Noted. The person will be asked to approve it.' })
     }
   }
-  return { reply, calls, cut: false, unfinished: true, model, switched: [...skipped] }
+  return { reply, calls, cut: false, unfinished: true, model, provider: provider?.label, switched: [...skipped] }
 }

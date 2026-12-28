@@ -6,9 +6,18 @@ OpenAI-compatible services. They are tried in this order, and a service whose ke
 | # | Service | Cloudflare Pages env | Models tried (override) | May keep data? |
 |---|---------|----------------------|-------------------------|----------------|
 | 1 | OpenRouter (or `AI_BASE_URL`) | `AI_API_KEY` | free tool-capable models from its list (`ASSISTANT_MODEL`, `AI_FALLBACK_MODELS`) | No by default (`data_collection: deny`); yes if `AI_ALLOW_DATA_COLLECTION=true` |
-| 2 | NVIDIA NIM (`integrate.api.nvidia.com/v1`) | `NVIDIA_API_KEY` | `nvidia/nemotron-3-ultra-550b-a55b`, `qwen/qwen4-35b-a3b`, `nvidia/nemotron-3.5-lightning-30b-a3b` (`NVIDIA_MODELS`) | **Yes** |
-| 3 | Groq (`api.groq.com/openai/v1`) | `GROQ_API_KEY` | `openai/gpt-oss-120b`, `llama-3.3-70b-versatile`, `qwen/qwen3.8-27b` (`GROQ_MODELS`) | No (set `GROQ_MAY_LOG=true` to treat it as yes) |
-| 4 | FreeLLMAPI (our own, on the VPS) | `FREELLMAPI_BASE_URL`, `FREELLMAPI_API_KEY` | `nemotron-3-ultra-550b`, `kilo-auto`, `auto` (`FREELLMAPI_MODELS`) | **Yes** |
+| 2 | FreeLLMAPI (our own, on the VPS, `https://189-31-45-1.sslip.io`) | `FREELLMAPI_BASE_URL`, `FREELLMAPI_API_KEY` | `nemotron-3-ultra-550b`, `kilo-auto`, `auto` (`FREELLMAPI_MODELS`) | **Yes** |
+| 3 | NVIDIA NIM (`integrate.api.nvidia.com/v1`) | `NVIDIA_API_KEY` | `nvidia/nemotron-3-ultra-550b-a55b`, `qwen/qwen4-35b-a3b`, `nvidia/nemotron-3.5-lightning-30b-a3b` (`NVIDIA_MODELS`) | **Yes** |
+| 4 | Groq (`api.groq.com/openai/v1`) | `GROQ_API_KEY` | `openai/gpt-oss-120b`, `llama-3.3-70b-versatile`, `qwen/qwen3.8-27b` (`GROQ_MODELS`) | No (set `GROQ_MAY_LOG=true` to treat it as yes) |
+
+Order set by Vincent on 2026-12-22. With the default privacy setting, the services that keep nothing (OpenRouter, Groq)
+are tried first with everything, then FreeLLMAPI and NVIDIA with private material held back, so the effective order is
+OpenRouter, Groq, FreeLLMAPI, NVIDIA. Set `AI_SHARE_EVERYTHING=true` to use the table order exactly, with nothing held back.
+
+FreeLLMAPI endpoint: Caddy on the VPS (`/etc/caddy/Caddyfile`) serves only `/v1/chat/completions` and `/v1/models` with a
+Let's Encrypt certificate; everything else (including the unauthenticated dashboard) returns 404, and FreeLLMAPI itself
+returns 401 without its key. Set `FREELLMAPI_BASE_URL=https://189-31-45-1.sslip.io` and `FREELLMAPI_API_KEY` = the unified
+key in `~/llm/freellmapi/.unified-key` on the VPS (Jarvis can hand it over privately).
 
 ## When it moves on
 - **OpenRouter daily limit (429 "per day")**: all its free models share it, so Donna goes straight to the next service and

@@ -410,7 +410,7 @@ export function keepAlive(work) {
   return new Response(readable, { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } })
 }
 
-// Any OpenAI-compatible services (OpenRouter and its free models by default, then NVIDIA, Groq, FreeLLMAPI).
+// Any OpenAI-compatible services (OpenRouter and its free models by default, then FreeLLMAPI, NVIDIA, Groq).
 // Chooses a model to suit the question, moves to another model or service if one fails, looks things up in the
 // memory like Claude does, then answers. Returns { reply, calls, cut, model, provider }, { failed, tried } when no
 // service answered, or a ready error Response.

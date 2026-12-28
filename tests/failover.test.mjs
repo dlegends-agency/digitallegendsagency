@@ -29,6 +29,14 @@ const body = { max_tokens: 100, messages: [{ role: 'user', content: 'hi' }] }
 const signal = () => AbortSignal.timeout(10000)
 
 const ENV = { AI_API_KEY: 'or-test', AI_FALLBACK_MODELS: 'or/model-a,or/model-b', NVIDIA_API_KEY: 'nv-test', GROQ_API_KEY: 'gq-test', FREELLMAPI_BASE_URL: 'https://llm.example.test', FREELLMAPI_API_KEY: 'fl-test' }
+const { FREELLMAPI_BASE_URL: _u, FREELLMAPI_API_KEY: _k, ...NO_FL } = ENV // FreeLLMAPI not set up, so NVIDIA is next after OpenRouter
+
+test('order: OpenRouter, FreeLLMAPI, NVIDIA, Groq (Vincent, 2026-12-22)', () => {
+  return fresh().then((m) => {
+    assert.deepEqual(m.providers(ENV).map((p) => p.label), ['OpenRouter', 'FreeLLMAPI', 'NVIDIA', 'Groq'])
+    assert.deepEqual(m.privacyPasses({ ...ENV, AI_SHARE_EVERYTHING: 'true' })[0].providers.map((p) => p.label), ['OpenRouter', 'FreeLLMAPI', 'NVIDIA', 'Groq'])
+  })
+})
 
 test('OpenRouter daily limit: moves straight to the next service, which answers', async () => {
   const m = await fresh()
@@ -36,7 +44,7 @@ test('OpenRouter daily limit: moves straight to the next service, which answers'
     'openrouter.ai': () => dailyLimit,
     'integrate.api.nvidia.com': (b) => answer(`hello from ${b.model}`),
   })
-  const r = await m.failover(ENV, m.providers(ENV), body, signal())
+  const r = await m.failover(NO_FL, m.providers(NO_FL), body, signal())
   assert.equal(r.failed, undefined)
   assert.equal(r.provider.label, 'NVIDIA')
   assert.equal(r.model, 'nvidia/nemotron-3-ultra-550b-a55b')
@@ -52,7 +60,7 @@ test('a service with no key is skipped (never called)', async () => {
   const m = await fresh()
   const env = { AI_API_KEY: 'or-test', AI_FALLBACK_MODELS: 'or/model-a', GROQ_API_KEY: 'gq-test', FREELLMAPI_API_KEY: 'fl-test' } // no NVIDIA key, FreeLLMAPI has no URL
   assert.deepEqual(m.providers(env).map((p) => p.label), ['OpenRouter', 'Groq'])
-  assert.deepEqual(m.notSetUp(env), ['NVIDIA', 'FreeLLMAPI'])
+  assert.deepEqual(m.notSetUp(env), ['FreeLLMAPI', 'NVIDIA'])
   const calls = mockFetch({
     'openrouter.ai': () => dailyLimit,
     'api.groq.com': (b) => answer(`groq ${b.model}`),
@@ -72,7 +80,7 @@ test('no keys at all: nothing is set up, and nothing is called', async () => {
   const r = await m.failover({}, [], body, signal())
   assert.ok(r.failed)
   assert.equal(calls.length, 0)
-  assert.match(m.failureMessage({}, r.tried).error, /No AI service is set up\. Not set up: OpenRouter, NVIDIA, Groq, FreeLLMAPI\./)
+  assert.match(m.failureMessage({}, r.tried).error, /No AI service is set up\. Not set up: OpenRouter, FreeLLMAPI, NVIDIA, Groq\./)
 })
 
 test('every service fails: one clear error naming each service tried and why', async () => {
@@ -85,7 +93,7 @@ test('every service fails: one clear error naming each service tried and why', a
   })
   const r = await m.failover(ENV, m.providers(ENV), body, signal())
   assert.ok(r.failed)
-  assert.deepEqual(r.tried.map((t) => t.provider), ['OpenRouter', 'NVIDIA', 'Groq', 'FreeLLMAPI'])
+  assert.deepEqual(r.tried.map((t) => t.provider), ['OpenRouter', 'FreeLLMAPI', 'NVIDIA', 'Groq'])
   const { error, status } = m.failureMessage(ENV, r.tried)
   console.log('  error shown to the person:', error, `(HTTP ${status})`)
   assert.match(error, /OpenRouter \(free daily allowance used up\)/)
@@ -132,7 +140,8 @@ test('Groq daily limits are per model, and a 403 is one model: both move to the 
       : b.model === 'llama-3.3-70b-versatile' ? { status: 403, json: { error: { message: 'model blocked for this org' } } }
       : answer('qwen answered'),
   })
-  const r = await m.failover(env, m.providers(env), body, signal())
+  // Only Groq here: FreeLLMAPI now comes before it in the real order, and this test is about Groq's per-model limits.
+  const r = await m.failover(env, m.providers(env).filter((p) => p.id === 'groq'), body, signal())
   assert.equal(r.provider.label, 'Groq')
   assert.equal(r.model, 'qwen/qwen3.8-27b')
   assert.deepEqual(calls.map((c) => c.model), ['openai/gpt-oss-120b', 'llama-3.3-70b-versatile', 'qwen/qwen3.8-27b'])
@@ -176,7 +185,7 @@ test('tool calls work through the fallback service, and tools are passed on', as
     'openrouter.ai': () => dailyLimit,
     'integrate.api.nvidia.com': () => answer('', { tool_calls: [{ id: 'c1', type: 'function', function: { name: 'search_memory', arguments: '{"query":"x"}' } }] }),
   })
-  const r = await m.failover(ENV, m.providers(ENV), { ...body, tools }, signal())
+  const r = await m.failover(NO_FL, m.providers(NO_FL), { ...body, tools }, signal())
   assert.equal(r.provider.label, 'NVIDIA')
   assert.equal(r.choice.message.tool_calls[0].function.name, 'search_memory')
   assert.deepEqual(calls.at(-1).body.tools, tools)
@@ -185,14 +194,14 @@ test('tool calls work through the fallback service, and tools are passed on', as
 test('privacy: services that may keep data are asked last, with private material held back', async () => {
   const m = await fresh()
   const passes = m.privacyPasses(ENV)
-  assert.deepEqual(passes.map((p) => [p.held, p.providers.map((x) => x.label)]), [[false, ['OpenRouter', 'Groq']], [true, ['NVIDIA', 'FreeLLMAPI']]])
+  assert.deepEqual(passes.map((p) => [p.held, p.providers.map((x) => x.label)]), [[false, ['OpenRouter', 'Groq']], [true, ['FreeLLMAPI', 'NVIDIA']]])
   // OpenRouter is sent its "no data collection" provider rule unless collection is allowed.
   assert.deepEqual(m.providers(ENV)[0].privacy, { provider: { data_collection: 'deny' } })
   const allowed = m.privacyPasses({ ...ENV, AI_ALLOW_DATA_COLLECTION: 'true' })
-  assert.deepEqual(allowed.map((p) => [p.held, p.providers.map((x) => x.label)]), [[false, ['Groq']], [true, ['OpenRouter', 'NVIDIA', 'FreeLLMAPI']]])
+  assert.deepEqual(allowed.map((p) => [p.held, p.providers.map((x) => x.label)]), [[false, ['Groq']], [true, ['OpenRouter', 'FreeLLMAPI', 'NVIDIA']]])
   const groqLogs = m.privacyPasses({ ...ENV, GROQ_MAY_LOG: 'true' })
   assert.deepEqual(groqLogs.map((p) => p.held), [false, true])
-  assert.deepEqual(groqLogs[1].providers.map((x) => x.label), ['NVIDIA', 'Groq', 'FreeLLMAPI'])
+  assert.deepEqual(groqLogs[1].providers.map((x) => x.label), ['FreeLLMAPI', 'NVIDIA', 'Groq'])
   const everything = m.privacyPasses({ ...ENV, AI_SHARE_EVERYTHING: 'true' })
   assert.deepEqual(everything.map((p) => [p.held, p.providers.length]), [[false, 4]])
   // Only a may-keep service configured (OpenRouter out for the day is not the point here): one held-back pass.

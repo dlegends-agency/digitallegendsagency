@@ -2,6 +2,7 @@ import { StrictMode, lazy, Suspense } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.jsx'
+import NotFound from './NotFound.jsx'
 
 const Admin = lazy(() => import('./admin/Admin.jsx'))
 const BlogIndex = lazy(() => import('./blog/BlogIndex.jsx'))
@@ -11,8 +12,9 @@ const ResourcePage = lazy(() => import('./blog/ResourcePage.jsx'))
 const Legal = lazy(() => import('./legal/Legal.jsx'))
 
 const path = window.location.pathname.replace(/\/+$/, '') || '/'
-let page = <App />
-if (path === '/admin') page = <Admin />
+let page = <NotFound />
+if (path === '/') page = <App />
+else if (path === '/admin') page = <Admin />
 else if (path === '/blog') page = <BlogIndex />
 else if (path.startsWith('/blog/')) page = <BlogPost slug={decodeURIComponent(path.slice(6))} />
 else if (path === '/resources') page = <ResourceIndex />

@@ -49,7 +49,7 @@ export function Nav({ home = true }) {
 
 /* ---------------- Footer ---------------- */
 export function Footer() {
-  const links = [['About us', '/about-us/'], ['FAQ', '/faq/'], ['Privacy policy', '/privacy-policy/'], ['Terms', '/terms-and-conditions/']]
+  const links = [['About us', '/#principles'], ['Privacy policy', '/privacy-policy'], ['Terms', '/terms-and-conditions']]
   return (
     <footer className="border-t border-white/10">
       <div className={`${wrap} grid gap-10 py-14 md:grid-cols-[1.6fr_1fr_1fr]`}>

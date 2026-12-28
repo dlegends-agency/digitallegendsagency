@@ -49,10 +49,11 @@ export function useMeta({ title, description, image, type = 'website' }) {
     set('property', 'og:description', description)
     set('property', 'og:image', image)
     set('property', 'og:type', type)
-    set('property', 'og:url', location.origin + location.pathname)
+    const address = location.origin + (location.pathname.replace(/\/+$/, '') || '/') // no trailing slash, like the server
+    set('property', 'og:url', address)
     let canon = document.head.querySelector('link[rel="canonical"]')
     if (!canon) { canon = document.createElement('link'); canon.rel = 'canonical'; document.head.appendChild(canon); made.push(canon) }
-    canon.href = location.origin + location.pathname
+    canon.href = address
     set('name', 'twitter:card', image ? 'summary_large_image' : 'summary')
     return () => { document.title = prevTitle; made.forEach((m) => m.remove()) }
   }, [title, description, image, type])

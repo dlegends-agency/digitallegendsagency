@@ -140,7 +140,7 @@ function Terms() {
       <P>As far as the law allows, we are not liable for any indirect or consequential loss arising from your use of the site, or for relying on its general content. Nothing in these terms limits liability that cannot be limited by law.</P>
 
       <H>Privacy</H>
-      <P>How we handle information sent through the site is explained in our <a className="underline underline-offset-2" href="/privacy-policy/">Privacy Policy</a>.</P>
+      <P>How we handle information sent through the site is explained in our <a className="underline underline-offset-2" href="/privacy-policy">Privacy Policy</a>.</P>
 
       <H>Changes and governing law</H>
       <P>We may update these terms. The date at the top shows the latest version. These terms are governed by the laws of {legal.governingLaw || <Todo>governing state or country</Todo>}.</P>

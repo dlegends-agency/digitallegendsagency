@@ -1,8 +1,9 @@
 import { esc, rest } from './_shared.js'
+import { SITE } from './_seo.js'
 
 // Live sitemap: the home page, the blog and resources indexes, and every published post and resource.
-export async function onRequestGet({ request, env }) {
-  const origin = new URL(request.url).origin
+export async function onRequestGet({ env }) {
+  const origin = SITE
   const now = encodeURIComponent(new Date().toISOString())
   const safe = async (path) => { try { return await rest(env, path) } catch { return [] } } // keep serving even if the database is unreachable
   const [posts, resources] = await Promise.all([
@@ -19,6 +20,8 @@ export async function onRequestGet({ request, env }) {
     ...posts.map((p) => entry(`${origin}/blog/${p.slug}`, p.updated_at || p.published_at, 'monthly', '0.7')),
     entry(`${origin}/resources`, resources[0]?.updated_at, 'weekly', '0.7'),
     ...resources.map((r) => entry(`${origin}/resources/${r.slug}`, r.updated_at || r.published_at, 'monthly', '0.6')),
+    entry(`${origin}/privacy-policy`, null, 'yearly', '0.3'),
+    entry(`${origin}/terms-and-conditions`, null, 'yearly', '0.3'),
   ].join('\n')
 
   return new Response(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${body}\n</urlset>\n`, {

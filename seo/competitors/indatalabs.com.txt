@@ -1,0 +1,13 @@
+# Competitor Sitemap Snapshot: indatalabs.com (checked 2026-12-31)
+
+- Source: `https://indatalabs.com/sitemap.xml` -> `page-sitemap.xml` (99 URLs), `post-sitemap.xml` (522 URLs)
+- Key service URL structure we lack (`digitallegendsagency.com` currently 301s `/services` to `/#services`):
+  - `https://indatalabs.com/services`
+  - `https://indatalabs.com/services/ai-consulting`
+  - `https://indatalabs.com/services/ai-software-development`
+  - `https://indatalabs.com/services/predictive-analytics`
+  - `https://indatalabs.com/services/machine-learning-consulting`
+  - `https://indatalabs.com/services/intelligent-document-processing`
+  - `https://indatalabs.com/services/customer-experience-consulting`
+- Other sampled URLs (`post-sitemap.xml`): 522 technical AI/ML articles including `https://indatalabs.com/blog/role-ai-technology-mobile-apps-2017`, `https://indatalabs.com/blog/semantic-search-increase-conversion`, `https://indatalabs.com/blog/guide-gdpr-compliant-software-development`.
+- Note: `https://www.mobiloud.com/sitemap.xml` and `sitemap_index.xml` returned HTTP 403 to curl on 2026-12-31.

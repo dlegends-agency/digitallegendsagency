@@ -2,13 +2,56 @@
 //   - www and trailing slashes redirect to the single canonical address
 //   - addresses from the old WordPress site redirect to their replacement, or say they are gone (410)
 //   - anything else unknown is a real 404 instead of a copy of the home page
-import { SITE, seoPage, notFound } from './_seo.js'
+import { SITE, seoPage, notFound, shellHtml } from './_seo.js'
+
+const HOME_META = {
+  title: 'Launch Your AI Niche Mobile App | Digital Legends Agency',
+  description: 'Most apps are built for everyone and ignored by all. We study one audience, add useful AI, and ship fast. Picture your app live and start a project today.',
+  path: '/',
+  bodyHtml: shellHtml(
+    '<h1>Apps for niche markets. Built with AI.</h1>' +
+    '<p>Digital Legends is a mobile app agency. We study a specialized audience, then design and build the product around it, from first idea to launch.</p>' +
+    '<section id="services"><h2>What we do</h2><ul>' +
+    '<li><strong>Mobile App Development</strong>: Fast, simple apps for one specific audience, from first idea to launch.</li>' +
+    '<li><strong>Web Application Development</strong>: Web products for niche audiences, built to handle growth.</li>' +
+    '<li><strong>AI Solutions</strong>: Personalization, task automation and behavior prediction where it earns its place.</li>' +
+    '<li><strong>SEO Strategy</strong>: So your app and business show up when the right people search.</li>' +
+    '<li><strong>Content Marketing</strong>: Articles, in-app content and social posts that make you the voice of your niche.</li>' +
+    '<li><strong>Web3 Solutions</strong>: Modular products built on emerging web3 technology.</li>' +
+    '</ul></section>' +
+    '<section id="approach"><h2>Research first. Then build.</h2><ol>' +
+    '<li>Learn the niche</li><li>Find the gap</li><li>Design for them</li><li>Add AI</li>' +
+    '</ol></section>' +
+    '<section id="principles"><h2>What we stand on</h2><ul>' +
+    '<li>Quality</li><li>Experience</li><li>Innovation</li><li>Strategy</li><li>Personalization</li><li>Scalability</li>' +
+    '</ul></section>' +
+    '<section id="contact"><h2>Got a niche? Let us build for it.</h2><p>Tell us about your project and who it is for.</p></section>',
+  ),
+}
 
 const PAGES = {
-  '/blog': { title: 'Blog | Digital Legends Agency', description: 'Articles from Digital Legends Agency on building AI-powered mobile apps for niche markets.' },
-  '/resources': { title: 'Resources | Digital Legends Agency', description: 'Open-source tools and repositories our team likes for building apps, with notes on where each one fits.' },
-  '/privacy-policy': { title: 'Privacy Policy | Digital Legends Agency', description: 'What Digital Legends Agency collects on this website, why, and the choices you have.' },
-  '/terms-and-conditions': { title: 'Terms and Conditions | Digital Legends Agency', description: 'The terms for using the Digital Legends Agency website.' },
+  '/blog': {
+    title: 'Niche App & AI Product Guides | Digital Legends Agency',
+    description: 'Skip guesswork that drains your app budget. Read real guides on niche research, AI features, ASO and build costs, then apply what works to your launch.',
+    bodyHtml: shellHtml('<h1>Ideas for niche apps.</h1><p>Guides and notes from the Digital Legends team on building apps for specialized audiences.</p>'),
+    extra: [`<script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@type': 'CollectionPage', name: 'Blog | Digital Legends Agency', url: `${SITE}/blog` })}</script>`],
+  },
+  '/resources': {
+    title: 'Open-Source AI & App Tools | Digital Legends Agency',
+    description: 'Stop hunting through bloated repos. Browse open-source AI and app tools our team actually uses, see where each fits, and ship your next niche build faster.',
+    bodyHtml: shellHtml('<h1>Tools worth knowing.</h1><p>Open-source repositories and tools our team likes for building apps, with notes on where each one fits.</p>'),
+    extra: [`<script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@type': 'CollectionPage', name: 'Resources | Digital Legends Agency', url: `${SITE}/resources` })}</script>`],
+  },
+  '/privacy-policy': {
+    title: 'Privacy Policy | Digital Legends Agency',
+    description: 'What Digital Legends Agency collects on this website, why, and the choices you have.',
+    bodyHtml: shellHtml('<h1>Privacy Policy</h1><p>This policy explains what Digital Legends Agency collects through digitallegendsagency.com, why, who handles it, and how to delete it.</p>'),
+  },
+  '/terms-and-conditions': {
+    title: 'Terms and Conditions | Digital Legends Agency',
+    description: 'The terms for using the Digital Legends Agency website.',
+    bodyHtml: shellHtml('<h1>Terms and Conditions</h1><p>Terms for using the Digital Legends Agency website at digitallegendsagency.com.</p>'),
+  },
 }
 
 const MOVED = {
@@ -40,7 +83,8 @@ export async function onRequest(context) {
   if (path === '/' && url.searchParams.has('s')) return move('/')
   if (url.hostname === 'www.digitallegendsagency.com' || path !== url.pathname) return move(`${path}${url.search}`)
 
-  if (path === '/' || path === '/robots.txt' || path === '/sitemap.xml' || /^\/(blog|resources)\/[^/]+$/.test(path)) return next()
+  if (path === '/') return seoPage(env, url, HOME_META)
+  if (path === '/robots.txt' || path === '/sitemap.xml' || /^\/(blog|resources)\/[^/]+$/.test(path)) return next()
   if (PAGES[path]) return seoPage(env, url, { ...PAGES[path], path })
   if (path === '/admin') return seoPage(env, url, { title: 'Admin | Digital Legends Agency', noindex: true })
 

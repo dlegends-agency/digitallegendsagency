@@ -7,7 +7,10 @@ import BlogCard from './BlogCard'
 export default function BlogIndex() {
   const [posts, setPosts] = useState(null)
   const [cat, setCat] = useState('All')
-  useMeta({ title: 'Blog | Digital Legends Agency', description: 'Articles from Digital Legends Agency on building AI-powered mobile apps for niche markets.' })
+  useMeta({
+    title: 'Niche App & AI Product Guides | Digital Legends Agency',
+    description: 'Skip guesswork that drains your app budget. Read real guides on niche research, AI features, ASO and build costs, then apply what works to your launch.',
+  })
   useEffect(() => startTracking(), [])
   useEffect(() => { listPublished().then(({ data }) => setPosts(data)) }, [])
 

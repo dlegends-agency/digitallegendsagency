@@ -8,12 +8,22 @@ globalThis.HTMLRewriter = class {
   on(selector, handler) { this.ops.push([selector, handler]); return this }
   transform(res) {
     const log = []
-    for (const [selector, handler] of this.ops) handler.element({ remove: () => log.push(`remove ${selector}`), setInnerContent: (t) => log.push(`title ${t}`), append: (h) => log.push(h) })
+    for (const [selector, handler] of this.ops) {
+      handler.element({
+        remove: () => log.push(`remove ${selector}`),
+        setInnerContent: (t) => log.push(`${selector}: ${t}`),
+        append: (h) => log.push(h),
+      })
+    }
     return new Response(log.join('\n'), res)
   }
 }
 
 const { onRequest } = await import('../functions/_middleware.js')
+const { mdToHtml, DEFAULT_IMAGE } = await import('../functions/_seo.js')
+const { onRequestGet: getResource } = await import('../functions/resources/[slug].js')
+const { onRequestGet: getBlog } = await import('../functions/blog/[slug].js')
+
 const html = () => new Response('<html></html>', { headers: { 'content-type': 'text/html', etag: '"x"' } })
 const get = async (address) => {
   const url = new URL(address, 'https://digitallegendsagency.com')
@@ -30,12 +40,23 @@ test('one canonical address: www and trailing slashes redirect', async () => {
   assert.equal((await get('/?s={search_term_string}')).to, `${SITE}/`)
 })
 
-test('list and legal pages name themselves as canonical, not the home page', async () => {
+test('home page renders semantic fallback HTML and preserves index JSON-LD', async () => {
+  const res = await get('/')
+  assert.equal(res.status, 200)
+  assert.ok(res.body.includes('#root: <div class="seo-shell">'))
+  assert.ok(res.body.includes('<h1>Apps for niche markets. Built with AI.</h1>'))
+  assert.ok(res.body.includes('<a href="/blog">Blog</a>'))
+  assert.ok(!res.body.includes('remove script[type="application/ld+json"]'))
+})
+
+test('list and legal pages name themselves as canonical and strip home JSON-LD', async () => {
   for (const path of ['/blog', '/resources', '/privacy-policy', '/terms-and-conditions']) {
     const res = await get(path)
     assert.equal(res.status, 200)
     assert.match(res.body, /remove link\[rel="canonical"\]/)
+    assert.match(res.body, /remove script\[type="application\/ld\+json"\]/)
     assert.ok(res.body.includes(`<link rel="canonical" href="${SITE}${path}">`), path)
+    assert.ok(res.body.includes('#root: <div class="seo-shell">'), path)
   }
 })
 
@@ -52,7 +73,42 @@ test('unknown addresses are a real 404 and real files are untouched', async () =
   }
   assert.equal((await get('/sitemap.xml')).status, 200)
   assert.equal((await get('/some.js')).body, 'x')
-  assert.equal((await get('/')).status, 200)
   assert.equal((await get('/admin')).status, 200)
   assert.match((await get('/admin')).body, /noindex/)
+})
+
+test('mdToHtml escapes raw HTML and formats headings and lists', () => {
+  const out = mdToHtml('# Heading\n\nHello **world** <script>alert(1)</script>\n\n- One\n- [Two](https://example.com)')
+  assert.ok(out.includes('<h2>Heading</h2>'))
+  assert.ok(out.includes('<strong>world</strong>'))
+  assert.ok(out.includes('&lt;script&gt;alert(1)&lt;/script&gt;'))
+  assert.ok(out.includes('<ul>\n<li>One</li>\n<li><a href="https://example.com">Two</a></li>\n</ul>'))
+})
+
+test('blog and resource endpoints populate #root body and default og:image', async () => {
+  const origFetch = globalThis.fetch
+  try {
+    globalThis.fetch = async (u) => {
+      if (String(u).includes('/blog_posts')) {
+        return new Response(JSON.stringify([{ title: 'Test Post', slug: 'test-post', excerpt: 'Short excerpt', content: '## Section\n\nBody paragraph.', seo_description: 'Desc', cover_image: '', category: 'Guides', author_name: 'Team', published_at: '2026-12-01T00:00:00Z' }]), { status: 200 })
+      }
+      return new Response(JSON.stringify([{ title: 'Open SEO', slug: 'open-seo', summary: 'Open source SEO tool', body: '## Features\n\nFast audit.', tags: ['seo'], github_url: 'https://github.com/example/open-seo', github_language: 'TypeScript', published_at: '2026-12-01T00:00:00Z' }]), { status: 200 })
+    }
+    const env = { ASSETS: { fetch: async () => html() } }
+    const bRes = await getBlog({ request: new Request(`${SITE}/blog/test-post`), env, params: { slug: 'test-post' } })
+    const bBody = await bRes.text()
+    assert.equal(bRes.status, 200)
+    assert.ok(bBody.includes('<h1>Test Post</h1>'))
+    assert.ok(bBody.includes('<h3>Section</h3>'))
+    assert.ok(bBody.includes(DEFAULT_IMAGE))
+
+    const rRes = await getResource({ request: new Request(`${SITE}/resources/open-seo`), env, params: { slug: 'open-seo' } })
+    const rBody = await rRes.text()
+    assert.equal(rRes.status, 200)
+    assert.ok(rBody.includes(`<meta property="og:image" content="${DEFAULT_IMAGE}">`))
+    assert.ok(rBody.includes('<meta name="twitter:card" content="summary_large_image">'))
+    assert.ok(rBody.includes('<h1>Open SEO</h1>'))
+  } finally {
+    globalThis.fetch = origFetch
+  }
 })

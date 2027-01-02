@@ -10,7 +10,10 @@ export default function ResourceIndex() {
   const [items, setItems] = useState(null)
   const [tag, setTag] = useState('All')
   const [query, setQuery] = useState('')
-  useMeta({ title: 'Resources | Digital Legends Agency', description: 'Open-source tools and repositories our team likes for building apps, with notes on where each one fits.' })
+  useMeta({
+    title: 'Open-Source AI & App Tools | Digital Legends Agency',
+    description: 'Stop hunting through bloated repos. Browse open-source AI and app tools our team actually uses, see where each fits, and ship your next niche build faster.',
+  })
   useEffect(() => startTracking(), [])
   useEffect(() => {
     supabase.from('resources').select(resourceQuery.list).eq('status', 'published').lte('published_at', new Date().toISOString()).order('published_at', { ascending: false })

@@ -1,7 +1,8 @@
 import { esc, rest } from './_shared.js'
 import { SITE } from './_seo.js'
+import { SERVICE_SLUGS } from '../src/services/data.js'
 
-// Live sitemap: the home page, the blog and resources indexes, and every published post and resource.
+// Live sitemap: the home page, services, blog and resources indexes, and every published post and resource.
 export async function onRequestGet({ env }) {
   const origin = SITE
   const now = encodeURIComponent(new Date().toISOString())
@@ -16,6 +17,8 @@ export async function onRequestGet({ env }) {
 
   const body = [
     entry(`${origin}/`, null, 'weekly', '1.0'),
+    entry(`${origin}/services`, null, 'weekly', '0.9'),
+    ...SERVICE_SLUGS.map((slug) => entry(`${origin}/services/${slug}`, null, 'weekly', '0.85')),
     entry(`${origin}/blog`, posts[0]?.updated_at, 'weekly', '0.8'),
     ...posts.map((p) => entry(`${origin}/blog/${p.slug}`, p.updated_at || p.published_at, 'monthly', '0.7')),
     entry(`${origin}/resources`, resources[0]?.updated_at, 'weekly', '0.7'),

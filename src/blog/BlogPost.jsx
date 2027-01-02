@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { getPublished, listPublished, renderMarkdown, readingMinutes, fmtLong, useMeta, useArticleSchema } from '../lib/blog'
 import { startTracking } from '../lib/track'
 import { wrap, Nav, Footer } from '../components/chrome'
+import { formatSeoTitle } from '../services/data'
 import BlogCard from './BlogCard'
 
 export default function BlogPost({ slug }) {
@@ -15,7 +16,7 @@ export default function BlogPost({ slug }) {
   }, [slug])
 
   useMeta({
-    title: post ? `${post.title} | Digital Legends Agency` : 'Blog | Digital Legends Agency',
+    title: post ? formatSeoTitle(post.title) : 'Blog | Digital Legends Agency',
     description: post ? (post.seo_description || post.excerpt || '') : '',
     image: post?.cover_image ? (/^https?:/i.test(post.cover_image) ? post.cover_image : location.origin + post.cover_image) : undefined, type: post ? 'article' : 'website',
   })

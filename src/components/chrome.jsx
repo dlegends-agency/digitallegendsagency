@@ -58,6 +58,7 @@ export function Footer() {
           <p className="mt-5 max-w-xs text-snow/60">Mobile apps for niche markets. Built with AI.</p>
         </div>
         <ul className="space-y-3 text-snow/70">
+          <li><a className="transition-colors hover:text-snow" href="/services">Services</a></li>
           <li><a className="transition-colors hover:text-snow" href="/blog">Blog</a></li>
           <li><a className="transition-colors hover:text-snow" href="/resources">Resources</a></li>
           {links.map(([l, p]) => <li key={l}><a className="transition-colors hover:text-snow" href={p}>{l}</a></li>)}

@@ -2,7 +2,18 @@
 //   - www and trailing slashes redirect to the single canonical address
 //   - addresses from the old WordPress site redirect to their replacement, or say they are gone (410)
 //   - anything else unknown is a real 404 instead of a copy of the home page
+import { esc } from './_shared.js'
 import { SITE, seoPage, notFound, shellHtml } from './_seo.js'
+import { services as allServices, steps as allSteps } from '../src/content.js'
+import {
+  SERVICE_HUB,
+  SERVICES_DETAIL,
+  SERVICE_PAGE_BY_TITLE,
+  buildHubSchema,
+  buildServiceSchema,
+} from '../src/services/data.js'
+
+const richTextHtml = (s) => esc(s).replace(/\*([^*]+)\*/g, '<em>$1</em>')
 
 const HOME_META = {
   title: 'Launch Your AI Niche Mobile App | Digital Legends Agency',
@@ -11,11 +22,11 @@ const HOME_META = {
   bodyHtml: shellHtml(
     '<h1>Apps for niche markets. Built with AI.</h1>' +
     '<p>Digital Legends is a mobile app agency. We study a specialized audience, then design and build the product around it, from first idea to launch.</p>' +
-    '<section id="services"><h2>What we do</h2><ul>' +
-    '<li><strong>Mobile App Development</strong>: Fast, simple apps for one specific audience, from first idea to launch.</li>' +
+    '<section id="services"><h2>What we do</h2><p><a href="/services">View all services</a></p><ul>' +
+    '<li><a href="/services/mobile-app-development"><strong>Mobile App Development</strong></a>: Fast, simple apps for one specific audience, from first idea to launch.</li>' +
     '<li><strong>Web Application Development</strong>: Web products for niche audiences, built to handle growth.</li>' +
-    '<li><strong>AI Solutions</strong>: Personalization, task automation and behavior prediction where it earns its place.</li>' +
-    '<li><strong>SEO Strategy</strong>: So your app and business show up when the right people search.</li>' +
+    '<li><a href="/services/ai-solutions"><strong>AI Solutions</strong></a>: Personalization, task automation and behavior prediction where it earns its place.</li>' +
+    '<li><a href="/services/seo-strategy"><strong>SEO Strategy</strong></a>: So your app and business show up when the right people search.</li>' +
     '<li><strong>Content Marketing</strong>: Articles, in-app content and social posts that make you the voice of your niche.</li>' +
     '<li><strong>Web3 Solutions</strong>: Modular products built on emerging web3 technology.</li>' +
     '</ul></section>' +
@@ -29,7 +40,58 @@ const HOME_META = {
   ),
 }
 
+const serviceHubPage = () => ({
+  title: SERVICE_HUB.title,
+  description: SERVICE_HUB.description,
+  image: `${SITE}${SERVICE_HUB.image}`,
+  bodyHtml: shellHtml(
+    `<article>` +
+    `<h1>${esc(SERVICE_HUB.h1)}</h1>` +
+    `<p>${esc(SERVICE_HUB.leadAnswer)}</p>` +
+    SERVICE_HUB.btbLead.map((p) => `<p>${richTextHtml(p)}</p>`).join('') +
+    `<section><h2>Six capabilities. One niche team.</h2><ul>` +
+    allServices.map(([t, d]) => {
+      const href = SERVICE_PAGE_BY_TITLE[t]
+      return `<li>${href ? `<a href="${href}"><strong>${esc(t)}</strong></a>` : `<strong>${esc(t)}</strong>`}: ${esc(d)}</li>`
+    }).join('') +
+    `</ul></section>` +
+    `<section><h2>The step most agencies skip</h2><p>${esc(SERVICE_HUB.processNote)}</p><ol>` +
+    allSteps.map(([t, d]) => `<li><strong>${esc(t)}</strong>: ${esc(d)}</li>`).join('') +
+    `</ol></section>` +
+    `<p><a href="/#contact">Start a project</a> <a href="/blog">Read our guides</a></p>` +
+    `</article>`,
+  ),
+  extra: [`<script type="application/ld+json">${JSON.stringify(buildHubSchema()).replace(/</g, '\\u003c')}</script>`],
+})
+
+const serviceDetailPage = (svc) => ({
+  title: svc.title,
+  description: svc.description,
+  path: svc.path,
+  image: `${SITE}${svc.image}`,
+  bodyHtml: shellHtml(
+    `<article>` +
+    `<p><a href="/services">All services</a></p>` +
+    `<h1>${esc(svc.h1)}</h1>` +
+    `<p>${esc(svc.leadAnswer)}</p>` +
+    svc.btbLead.map((p) => `<p>${richTextHtml(p)}</p>`).join('') +
+    `<section><h2>${esc(svc.deliverablesTitle)}</h2><ul>` +
+    svc.deliverables.map(([t, b]) => `<li><strong>${esc(t)}</strong>: ${esc(b)}</li>`).join('') +
+    `</ul></section>` +
+    `<section><h2>${esc(svc.fitTitle)}</h2><ul>` +
+    svc.fitPoints.map((pt) => `<li>${richTextHtml(pt)}</li>`).join('') +
+    `</ul></section>` +
+    `<section><h2>Related guides and services</h2><ul>` +
+    svc.relatedLinks.map(([label, href]) => `<li><a href="${href}">${esc(label)}</a></li>`).join('') +
+    `</ul></section>` +
+    `<p><a href="/#contact">Start a project</a></p>` +
+    `</article>`,
+  ),
+  extra: [`<script type="application/ld+json">${JSON.stringify(buildServiceSchema(svc)).replace(/</g, '\\u003c')}</script>`],
+})
+
 const PAGES = {
+  '/services': serviceHubPage(),
   '/blog': {
     title: 'Niche App & AI Product Guides | Digital Legends Agency',
     description: 'Skip guesswork that drains your app budget. Read real guides on niche research, AI features, ASO and build costs, then apply what works to your launch.',
@@ -55,7 +117,8 @@ const PAGES = {
 }
 
 const MOVED = {
-  '/services': '/#services',
+  '/services/niche-mobile-app-development': '/services/mobile-app-development',
+  '/ai-powered-digital-services/seo-strategy': '/services/seo-strategy',
   '/about-us': '/#principles',
   '/contact': '/#contact',
   '/contact-us': '/#contact',
@@ -77,7 +140,7 @@ export async function onRequest(context) {
 
   const path = url.pathname.replace(/\/{2,}/g, '/').replace(/(.)\/$/, '$1')
   if (GONE.test(path)) return new Response('This page has been removed.', { status: 410, headers: { 'content-type': 'text/plain; charset=utf-8', 'x-robots-tag': 'noindex' } })
-  const moved = MOVED[path] || (path.startsWith('/ai-powered-digital-services') ? '/#services' : '')
+  const moved = MOVED[path] || (path.startsWith('/ai-powered-digital-services') ? '/services' : '')
   if (moved) return move(moved)
   // The old site's search box.
   if (path === '/' && url.searchParams.has('s')) return move('/')
@@ -86,6 +149,10 @@ export async function onRequest(context) {
   if (path === '/') return seoPage(env, url, HOME_META)
   if (path === '/robots.txt' || path === '/sitemap.xml' || /^\/(blog|resources)\/[^/]+$/.test(path)) return next()
   if (PAGES[path]) return seoPage(env, url, { ...PAGES[path], path })
+  if (path.startsWith('/services/')) {
+    const svc = SERVICES_DETAIL[path.slice(10)]
+    if (svc) return seoPage(env, url, serviceDetailPage(svc))
+  }
   if (path === '/admin') return seoPage(env, url, { title: 'Admin | Digital Legends Agency', noindex: true })
 
   // A real file is served as it is. The catch-all rule hands back the home page for anything missing.

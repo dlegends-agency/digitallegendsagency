@@ -23,6 +23,8 @@ const { onRequest } = await import('../functions/_middleware.js')
 const { mdToHtml, DEFAULT_IMAGE } = await import('../functions/_seo.js')
 const { onRequestGet: getResource } = await import('../functions/resources/[slug].js')
 const { onRequestGet: getBlog } = await import('../functions/blog/[slug].js')
+const { onRequestGet: getSitemap } = await import('../functions/sitemap.xml.js')
+const { formatSeoTitle } = await import('../src/services/data.js')
 
 const html = () => new Response('<html></html>', { headers: { 'content-type': 'text/html', etag: '"x"' } })
 const get = async (address) => {
@@ -61,8 +63,47 @@ test('list and legal pages name themselves as canonical and strip home JSON-LD',
 })
 
 test('old WordPress addresses redirect or are gone', async () => {
-  for (const [from, to] of [['/services/', '/#services'], ['/ai-powered-digital-services/seo-strategy/', '/#services'], ['/contact-us/', '/#contact'], ['/sitemap/', '/sitemap.xml']]) assert.equal((await get(from)).to, `${SITE}${to}`, from)
+  for (const [from, to] of [
+    ['/services/niche-mobile-app-development', '/services/mobile-app-development'],
+    ['/ai-powered-digital-services/seo-strategy/', '/services/seo-strategy'],
+    ['/ai-powered-digital-services/custom-ai/', '/services'],
+    ['/contact-us/', '/#contact'],
+    ['/sitemap/', '/sitemap.xml'],
+  ]) assert.equal((await get(from)).to, `${SITE}${to}`, from)
   for (const path of ['/wp-admin/', '/wp-content/plugins/*', '/wp-includes/js/wp-emoji-release.min.js?ver=7.1', '/cgi-bin/', '/feed/', '/comments/feed/', '/author/team/', '/author/team/feed/']) assert.equal((await get(path)).status, 410, path)
+})
+
+test('dedicated service pages serve 200 with Service JSON-LD, semantic fallback, and 404 on unknown slugs', async () => {
+  for (const path of ['/services', '/services/mobile-app-development', '/services/ai-solutions', '/services/seo-strategy']) {
+    const res = await get(path)
+    assert.equal(res.status, 200, path)
+    assert.ok(res.body.includes(`<link rel="canonical" href="${SITE}${path}">`), path)
+    assert.ok(res.body.includes('#root: <div class="seo-shell">'), path)
+    assert.ok(res.body.includes('application/ld+json'), path)
+    assert.ok(res.body.includes('<h1>'), path)
+  }
+  assert.equal((await get('/services/unknown-service')).status, 404)
+})
+
+test('formatSeoTitle keeps blog titles concise without 24-char truncation suffix', () => {
+  assert.equal(formatSeoTitle('Open SEO'), 'Open SEO | Digital Legends')
+  assert.equal(formatSeoTitle('How to Build a Niche Mobile App: A Step-by-Step Guide'), 'How to Build a Niche Mobile App: A Step-by-Step Guide | DL')
+  assert.equal(formatSeoTitle('AI Features for Mobile Apps: 6 Practical Uses That Help Users'), 'AI Features for Mobile Apps: 6 Practical Uses That Help Users')
+})
+
+test('sitemap includes /services and dedicated service URLs', async () => {
+  const origFetch = globalThis.fetch
+  try {
+    globalThis.fetch = async () => new Response('[]', { status: 200 })
+    const res = await getSitemap({ env: {} })
+    const xml = await res.text()
+    assert.equal(res.status, 200)
+    for (const p of ['/services', '/services/mobile-app-development', '/services/ai-solutions', '/services/seo-strategy']) {
+      assert.ok(xml.includes(`<loc>${SITE}${p}</loc>`), p)
+    }
+  } finally {
+    globalThis.fetch = origFetch
+  }
 })
 
 test('unknown addresses are a real 404 and real files are untouched', async () => {

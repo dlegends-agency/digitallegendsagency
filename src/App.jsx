@@ -7,6 +7,7 @@ import LatestPosts from './blog/LatestPosts'
 import { supabase } from './lib/supabase'
 import { useSiteContent } from './lib/useSiteContent'
 import { startTracking, track } from './lib/track'
+import { SERVICE_IMAGE_ALTS, SERVICE_PAGE_BY_TITLE } from './services/data'
 
 /* ---------------- Hero ---------------- */
 function Hero({ hero }) {
@@ -82,24 +83,33 @@ function Services({ services }) {
           <Badge>Services</Badge>
           <h2 className="h-section mt-7 text-[clamp(2.3rem,5vw,4.4rem)]"><Words text="What we do." /></h2>
           <Para className="mx-auto mt-5 max-w-xl text-[17px] text-snow/70">Six services. One team. From the first prototype to the content that brings users in.</Para>
+          <p className="mt-4"><a href="/services" className="text-sm font-semibold text-snow/85 underline underline-offset-4 hover:text-snow">View all services →</a></p>
         </Reveal>
         <div className="mt-16 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {services.map(([t, d], i) => (
-            <Reveal key={t} delay={(i % 3) * 0.07}>
-              <article className="glass group h-full overflow-hidden rounded-3xl transition-colors duration-300 hover:border-white/25 hover:bg-white/[0.06]">
-                <div className="aspect-[4/3] overflow-hidden">
-                  <img src={serviceImgs[i % serviceImgs.length]} alt="" className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-105" loading="lazy" />
-                </div>
-                <div className="p-7 md:p-8">
-                  <span className="grid h-11 w-11 place-items-center rounded-2xl border border-white/15 bg-white/[0.04]">
-                    <svg viewBox="0 0 24 24" className="h-5 w-5 fill-none stroke-snow" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">{icons[i % icons.length]}</svg>
-                  </span>
-                  <h3 className="mt-6 text-[22px] font-semibold leading-snug tracking-[-0.03em]">{t}</h3>
-                  <p className="mt-3 leading-relaxed text-snow/65">{d}</p>
-                </div>
-              </article>
-            </Reveal>
-          ))}
+          {services.map(([t, d], i) => {
+            const serviceHref = SERVICE_PAGE_BY_TITLE[t]
+            return (
+              <Reveal key={t} delay={(i % 3) * 0.07}>
+                <article className="glass group flex h-full flex-col overflow-hidden rounded-3xl transition-colors duration-300 hover:border-white/25 hover:bg-white/[0.06]">
+                  <div className="aspect-[4/3] overflow-hidden">
+                    <img src={serviceImgs[i % serviceImgs.length]} alt={SERVICE_IMAGE_ALTS[i % SERVICE_IMAGE_ALTS.length]} className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-105" loading="lazy" />
+                  </div>
+                  <div className="flex flex-1 flex-col p-7 md:p-8">
+                    <span className="grid h-11 w-11 place-items-center rounded-2xl border border-white/15 bg-white/[0.04]">
+                      <svg viewBox="0 0 24 24" className="h-5 w-5 fill-none stroke-snow" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">{icons[i % icons.length]}</svg>
+                    </span>
+                    <h3 className="mt-6 text-[22px] font-semibold leading-snug tracking-[-0.03em]">{t}</h3>
+                    <p className="mt-3 flex-1 leading-relaxed text-snow/65">{d}</p>
+                    {serviceHref && (
+                      <a href={serviceHref} className="mt-5 inline-flex items-center gap-2 text-sm font-semibold text-snow/85 underline-offset-4 hover:text-snow hover:underline">
+                        Explore {t} →
+                      </a>
+                    )}
+                  </div>
+                </article>
+              </Reveal>
+            )
+          })}
         </div>
       </div>
     </section>

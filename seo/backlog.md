@@ -12,24 +12,23 @@ Ordered by expected qualified project inquiries (`#contact` leads) per hour of e
    - Pages: `index.html`, `functions/_seo.js`, `functions/_middleware.js`, `functions/resources/[slug].js`, `src/blog/BlogIndex.jsx`, `src/blog/ResourceIndex.jsx`
    - Change: Rewrite homepage/index titles and descriptions in Better Than Benson voice, add `ProfessionalService` + `WebSite` JSON-LD on `/`, clear homepage JSON-LD on subpages, and restore default `og:image` (`team.jpg`) on `/resources/*`.
 
-3. **Build dedicated service landing pages (instead of redirecting `/services` to `/#services`)**
-   - Query: `niche mobile app development company`, `AI app development services`
-   - Pages: `/services/mobile-app-development`, `/services/ai-solutions`, `/services/seo-strategy` (and update `MOVED` in `functions/_middleware.js` + `sitemap.xml.js`)
-   - Change: Create dedicated service pages with BTB copy, process breakdown, and project CTA.
+3. **[SHIPPED 2027-01-01] Build dedicated service landing pages (instead of redirecting `/services` to `/#services`)**
+   - Query: `niche mobile app development company`, `AI app development services`, `app store optimization and SEO for niche apps`
+   - Pages: `/services`, `/services/mobile-app-development`, `/services/ai-solutions`, `/services/seo-strategy` (`src/services/data.js`, `src/services/ServicesHub.jsx`, `src/services/ServicePage.jsx`, `functions/_middleware.js`, `functions/sitemap.xml.js`).
 
-4. **Fix thin & non-English Supabase metadata on `/resources/*` and over-long `<title>` tags on `/blog/*`**
+4. **[PARTIAL 2027-01-01] Fix thin & non-English Supabase metadata on `/resources/*` and over-long `<title>` tags on `/blog/*`**
    - Query: `open source manychat alternative`, `open source semrush ahrefs alternative`, `open jarvis personal ai agent`
-   - Pages: Supabase `resources` rows (`open-reply`, `openjarvis`, `open-seo`, `mirofish` Chinese text in summary, thin 60-89 word bodies) and `functions/blog/[slug].js` (24-char ` | Digital Legends Agency` suffix makes all 6 blog titles 77-86 chars).
-   - Change: Shorten blog `<title>` suffix or titles to <=60 chars; expand resource `summary` (120-155 chars English) and `body` (>300 words with setup/use-case details) in Supabase/admin.
+   - Shipped 2027-01-01: Added `formatSeoTitle` in `src/services/data.js`, `functions/blog/[slug].js`, `functions/resources/[slug].js`, and `src/blog/BlogPost.jsx` so blog `<title>` tags stay at 57–61 chars instead of 77–86 chars.
+   - Remaining: Expand resource `summary` (120-155 chars English) and `body` (>300 words) in Supabase for `open-reply`, `openjarvis`, `open-seo`, and remove Chinese summary text on `mirofish`.
 
 5. **Fill legal `[TODO]` placeholders on `/privacy-policy` and `/terms-and-conditions`**
    - Query: `digital legends agency privacy policy` (trust & legal launch gate)
    - Pages: `src/content.js` (`legal.entity`, `legal.email`, `legal.address`, `legal.governingLaw`)
    - Owner: Vincent (confirm values) -> Cy/code update.
 
-6. **Add descriptive `alt` text on the 6 service card images in `src/App.jsx`**
+6. **[SHIPPED 2027-01-01] Add descriptive `alt` text on the 6 service card images in `src/App.jsx`**
    - Query: image search & WCAG polish
-   - Page: `src/App.jsx` (`serviceImgs` currently render `alt=""`).
+   - Page: `src/App.jsx` (`SERVICE_IMAGE_ALTS` in `src/services/data.js`).
 
 7. **Build a free interactive App MVP Cost & Scope Estimator tool**
    - Query: `app MVP cost estimator tool`, `how much does it cost to build a mobile app`

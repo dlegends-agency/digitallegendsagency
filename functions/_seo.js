@@ -51,7 +51,7 @@ export function mdToHtml(md = '') {
 }
 
 export function shellHtml(mainHtml) {
-  return `<div class="seo-shell"><header><a href="/">Digital Legends Agency</a><nav aria-label="Main"><a href="/#services">Services</a> <a href="/#approach">How we work</a> <a href="/#principles">Principles</a> <a href="/blog">Blog</a> <a href="/resources">Resources</a> <a href="/#contact">Contact</a></nav></header><main>${mainHtml}</main><footer><a href="/blog">Blog</a> <a href="/resources">Resources</a> <a href="/privacy-policy">Privacy policy</a> <a href="/terms-and-conditions">Terms</a></footer></div>`
+  return `<div class="seo-shell"><header><a href="/">Digital Legends Agency</a><nav aria-label="Main"><a href="/services">Services</a> <a href="/#approach">How we work</a> <a href="/#principles">Principles</a> <a href="/blog">Blog</a> <a href="/resources">Resources</a> <a href="/#contact">Contact</a></nav></header><main>${mainHtml}</main><footer><a href="/services">Services</a> <a href="/blog">Blog</a> <a href="/resources">Resources</a> <a href="/privacy-policy">Privacy policy</a> <a href="/terms-and-conditions">Terms</a></footer></div>`
 }
 
 export async function seoPage(env, url, { title, description = '', path = '', image = DEFAULT_IMAGE, type = 'website', noindex = false, status = 200, extra = [], bodyHtml = '' }) {

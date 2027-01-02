@@ -1,5 +1,6 @@
 import { esc, rest } from '../_shared.js'
 import { SITE, DEFAULT_IMAGE, seoPage, notFound, shellHtml, mdToHtml } from '../_seo.js'
+import { formatSeoTitle } from '../../src/services/data.js'
 
 // Serves the normal page, but with the article's title, description, share image, canonical link,
 // structured data, and semantic HTML inside #root already in the first response.
@@ -35,7 +36,7 @@ export async function onRequestGet({ request, env, params }) {
       `</article>`,
     )
     return seoPage(env, url, {
-      title: `${post.title} | Digital Legends Agency`, description, path, image, type: 'article', bodyHtml,
+      title: formatSeoTitle(post.title), description, path, image, type: 'article', bodyHtml,
       extra: [`<meta property="article:published_time" content="${esc(post.published_at)}">`, `<script type="application/ld+json">${JSON.stringify(ld).replace(/</g, '\\u003c')}</script>`],
     })
   } catch {

@@ -1,5 +1,6 @@
 import { esc, rest } from '../_shared.js'
 import { SITE, DEFAULT_IMAGE, seoPage, notFound, shellHtml, mdToHtml } from '../_seo.js'
+import { formatSeoTitle } from '../../src/services/data.js'
 
 // Same idea as functions/blog/[slug].js: send search engines and link previews the resource's
 // title, description, share image, canonical link, structured data, and semantic HTML in the first response.
@@ -33,7 +34,7 @@ export async function onRequestGet({ request, env, params }) {
       `</article>`,
     )
     return seoPage(env, url, {
-      title: `${r.title} | Digital Legends Agency`, description, path, image: DEFAULT_IMAGE, type: 'article', bodyHtml,
+      title: formatSeoTitle(r.title), description, path, image: DEFAULT_IMAGE, type: 'article', bodyHtml,
       extra: [`<script type="application/ld+json">${JSON.stringify(ld).replace(/</g, '\\u003c')}</script>`],
     })
   } catch {
